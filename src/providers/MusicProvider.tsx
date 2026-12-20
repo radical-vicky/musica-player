@@ -11,6 +11,7 @@
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as MediaLibrary from 'expo-media-library/legacy';
+import { PlaybackNotificationManager } from 'react-native-audio-api';
 
 import { AudioEngine } from '../audio/AudioEngine';
 import type { AudioEngineHandle } from '../audio/AudioEngine.native';
@@ -124,6 +125,7 @@ export function MusicProvider({
 
   const transitionLock = useRef(false);
   const finishArmed = useRef(false);
+  const notificationStoppedRef = useRef(false);
 
   const persistPlaylists = useCallback((updated: MusicPlaylist[]) => {
     setPlaylists(updated);
@@ -304,6 +306,7 @@ export function MusicProvider({
       );
     }
 
+    notificationStoppedRef.current = false;
     queueRef.current = nextQueue;
     currentTrackRef.current = track;
 
@@ -698,6 +701,172 @@ export function MusicProvider({
       .filter((track): track is MusicTrack => !!track);
   }, [playlists, tracks]);
 
+  // Stop playback from the Android notification or system media controls.
+  const stopFromNotification = useCallback(() => {
+    notificationStoppedRef.current = true;
+
+    setPlaybackRequest(false);
+    setIsPlaying(false);
+    setIsLoading(false);
+
+    engineRef.current?.pause();
+    engineRef.current?.seekTo(0);
+    setCurrentTime(0);
+
+    PlaybackNotificationManager.hide().catch((error) => {
+      console.warn('[RADICAL NOTIFICATION] Could not hide notification:', error);
+    });
+  }, [setPlaybackRequest]);
+
+  // Keep the latest callbacks available without repeatedly recreating
+  // native media-control event subscriptions.
+  const notificationHandlersRef = useRef({
+    togglePlayback,
+    setPlaybackRequest,
+    playNext,
+    playPrevious,
+    seekTo,
+    stopFromNotification,
+    currentTime,
+  });
+
+  notificationHandlersRef.current = {
+    togglePlayback,
+    setPlaybackRequest,
+    playNext,
+    playPrevious,
+    seekTo,
+    stopFromNotification,
+    currentTime,
+  };
+
+  // Register Android media controls once for the lifetime of this provider.
+  useEffect(() => {
+    let mounted = true;
+
+    Promise.all([
+      PlaybackNotificationManager.enableControl('play', true),
+      PlaybackNotificationManager.enableControl('pause', true),
+      PlaybackNotificationManager.enableControl('stop', true),
+      PlaybackNotificationManager.enableControl('nextTrack', true),
+      PlaybackNotificationManager.enableControl('previousTrack', true),
+      PlaybackNotificationManager.enableControl('seekTo', true),
+      PlaybackNotificationManager.enableControl('skipForward', true),
+      PlaybackNotificationManager.enableControl('skipBackward', true),
+    ]).catch((error) => {
+      if (mounted) {
+        console.warn(
+          '[RADICAL NOTIFICATION] Could not enable controls:',
+          error
+        );
+      }
+    });
+
+    const subscriptions = [
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationPlay',
+        () => {
+          notificationHandlersRef.current.togglePlayback();
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationPause',
+        () => {
+          notificationHandlersRef.current.setPlaybackRequest(false);
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationStop',
+        () => {
+          notificationHandlersRef.current.stopFromNotification();
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationNextTrack',
+        () => {
+          notificationHandlersRef.current.playNext();
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationPreviousTrack',
+        () => {
+          notificationHandlersRef.current.playPrevious();
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationSeekTo',
+        (event) => {
+          notificationHandlersRef.current.seekTo(
+            Number((event as { value: number }).value)
+          );
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationSkipForward',
+        (event) => {
+          const handlers = notificationHandlersRef.current;
+          const seconds = Number((event as { value: number }).value);
+
+          handlers.seekTo(handlers.currentTime + seconds);
+        }
+      ),
+
+      PlaybackNotificationManager.addEventListener(
+        'playbackNotificationSkipBackward',
+        (event) => {
+          const handlers = notificationHandlersRef.current;
+          const seconds = Number((event as { value: number }).value);
+
+          handlers.seekTo(
+            Math.max(0, handlers.currentTime - seconds)
+          );
+        }
+      ),
+    ];
+
+    return () => {
+      mounted = false;
+
+      subscriptions.forEach((subscription) => {
+        subscription?.remove();
+      });
+    };
+  }, []);
+  // Update the media notification when the track or playback state changes.
+  // Position updates are sent in five-second intervals to avoid excessive
+  // native notification updates.
+  const notificationTimeBucket = Math.floor(currentTime / 5) * 5;
+
+  useEffect(() => {
+    if (!currentTrack || notificationStoppedRef.current) {
+      PlaybackNotificationManager.hide().catch(() => {});
+      return;
+    }
+
+    PlaybackNotificationManager.show({
+      title: currentTrack.title,
+      artist: currentTrack.artist || 'Unknown artist',
+      album: currentTrack.album || '',
+      duration: currentTrack.duration,
+      elapsedTime: notificationTimeBucket,
+      speed: isPlaying ? 1 : 0,
+      state: isPlaying ? 'playing' : 'paused',
+      skipInterval: 15,
+    }).catch((error) => {
+      console.warn('[RADICAL NOTIFICATION] Could not update notification:', error);
+    });
+  }, [
+    currentTrack,
+    isPlaying,
+    notificationTimeBucket,
+  ]);
+
   const value = useMemo<MusicContextValue>(() => ({
     tracks,
     queue,
@@ -794,6 +963,7 @@ export function useMusic() {
 
   return context;
 }
+
 
 
 

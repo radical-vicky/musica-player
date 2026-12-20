@@ -43,6 +43,27 @@ export type AudioEngineProps = {
   onError?: (error: Error) => void;
 };
 
+/*
+ * One native AudioContext for the lifetime of the JS runtime.
+ * React Strict Mode and component remounts can call the getter
+ * repeatedly without constructing additional native contexts.
+ */
+let sharedAudioContext: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext {
+  if (
+    !sharedAudioContext ||
+    String(sharedAudioContext.state) === 'closed'
+  ) {
+    sharedAudioContext = new AudioContext({
+      latencyHint: 'playback',
+      androidOutputProfile: 'media',
+    });
+  }
+
+  return sharedAudioContext;
+}
+
 export const AudioEngine = forwardRef<
   AudioEngineHandle,
   AudioEngineProps
@@ -66,22 +87,18 @@ export const AudioEngine = forwardRef<
   const audioRef = useRef<AudioTagHandle>(null);
   const graphRef = useRef<EqualizerAudioGraph | null>(null);
 
-  const [audioContext] = useState(
-    () => new AudioContext({
-      latencyHint: 'playback',
-      androidOutputProfile: 'media',
-    })
-  );
+  // The getter returns the same context across component remounts.
+  const [audioContext] = useState(() => getSharedAudioContext());
 
   const [readySource, setReadySource] = useState<string | null>(null);
 
   const settingsRef = useRef(settings);
   const shouldPlayRef = useRef(shouldPlay);
   const sourceRef = useRef(source);
+  const readySourceRef = useRef<string | null>(null);
 
   const previousSourceRef = useRef(source);
   const previousTrackIdRef = useRef(trackId);
-  const readySourceRef = useRef<string | null>(null);
 
   const mountedRef = useRef(false);
 
@@ -122,17 +139,17 @@ export const AudioEngine = forwardRef<
     try {
       graphRef.current?.dispose();
     } catch (error) {
-      console.warn(
-        '[RADICAL ENGINE] Graph disposal warning:',
-        error
-      );
+      console.warn('[RADICAL ENGINE] Graph disposal warning:', error);
     } finally {
       graphRef.current = null;
     }
   }, []);
 
-  // Keep one AudioContext and one media-element source node
-  // for the lifetime of this mounted Audio component.
+  /*
+   * Do not close the shared AudioContext during component cleanup.
+   * A short deferred cleanup also protects React Strict Mode's
+   * development-only effect teardown/remount cycle.
+   */
   useLayoutEffect(() => {
     mountedRef.current = true;
 
@@ -150,38 +167,38 @@ export const AudioEngine = forwardRef<
 
         if (mountedRef.current) return;
 
-        console.log('[RADICAL ENGINE] Disposing audio engine.');
+        console.log('[RADICAL ENGINE] Releasing inactive audio graph.');
+
+        try {
+          audioRef.current?.pause();
+        } catch (error) {
+          console.warn('[RADICAL ENGINE] Pause during cleanup failed:', error);
+        }
 
         disposeGraph();
 
-        try {
-          if (audioContext.state !== 'closed') {
-            void audioContext.close().catch((error) => {
-              console.warn(
-                '[RADICAL ENGINE] Audio context close warning:',
-                error
-              );
-            });
-          }
-        } catch (error) {
-          console.warn(
-            '[RADICAL ENGINE] Audio context cleanup warning:',
-            error
-          );
+        /*
+         * Suspend instead of close. The singleton can be resumed
+         * when the next track is loaded.
+         */
+        if (String(audioContext.state) !== 'closed') {
+          void audioContext.suspend().catch((error) => {
+            console.warn(
+              '[RADICAL ENGINE] Context suspend warning:',
+              error
+            );
+          });
         }
-      }, 0);
+      }, 250);
     };
   }, [audioContext, disposeGraph]);
 
-  // Called whenever the Audio component successfully loads a track.
-  // IMPORTANT: createMediaElementSource must only be called once
-  // for this AudioTagHandle. Reuse the existing graph for later tracks.
   const handleLoad = useCallback(() => {
     if (!mountedRef.current) return;
 
-    if (audioContext.state === 'closed') {
+    if (String(audioContext.state) === 'closed') {
       callbacksRef.current.onError?.(
-        new Error('The audio context has already been closed.')
+        new Error('The audio context has been closed.')
       );
       return;
     }
@@ -195,37 +212,11 @@ export const AudioEngine = forwardRef<
         throw new Error('Audio source is not ready.');
       }
 
-      const nativeSource = (
-        audioHandle as AudioTagHandle & {
-          getFileSourceNode: () => {
-            duration: number;
-            currentTime: number;
-            routedThroughMediaElement: boolean;
-          } | null;
-        }
-      ).getFileSourceNode();
-
-      console.log('[RADICAL SOURCE DIAGNOSTIC] Track loaded:', {
-        source: loadedSource,
-        hasNativeNode: nativeSource !== null,
-        duration: nativeSource?.duration,
-        currentTime: nativeSource?.currentTime,
-        routedThroughMediaElement:
-          nativeSource?.routedThroughMediaElement,
-        graphAlreadyExists: graphRef.current !== null,
-      });
-
       if (!graphRef.current) {
-        console.log(
-          '[RADICAL ENGINE] Creating the one-time media source node.'
-        );
+        console.log('[RADICAL ENGINE] Creating persistent EQ graph.');
 
         const sourceNode =
           audioContext.createMediaElementSource(audioHandle);
-
-        console.log(
-          '[RADICAL ENGINE] Creating the persistent equalizer graph.'
-        );
 
         graphRef.current = createEqualizerAudioGraph(
           audioContext,
@@ -233,15 +224,8 @@ export const AudioEngine = forwardRef<
           settingsRef.current
         );
 
-        console.log(
-          '[RADICAL ENGINE] Persistent equalizer graph created.'
-        );
+        console.log('[RADICAL ENGINE] EQ graph initialized.');
       } else {
-        console.log(
-          '[RADICAL ENGINE] Reusing existing media source and equalizer graph:',
-          loadedSource
-        );
-
         graphRef.current.update(settingsRef.current);
       }
 
@@ -260,9 +244,10 @@ export const AudioEngine = forwardRef<
     }
   }, [audioContext]);
 
-  // Detect both a changed audio source and a changed queue entry.
-  // Different queue entries may intentionally reference the same URI.
-  // Keep the Audio component and equalizer graph mounted.
+  /*
+   * Keep the Audio component mounted while changing tracks.
+   * This avoids repeatedly allocating native audio contexts.
+   */
   useLayoutEffect(() => {
     playRequestRef.current += 1;
 
@@ -274,77 +259,50 @@ export const AudioEngine = forwardRef<
 
     const audioHandle = audioRef.current;
 
-    audioHandle?.pause();
+    try {
+      audioHandle?.pause();
+    } catch (error) {
+      console.warn('[RADICAL ENGINE] Track transition pause failed:', error);
+    }
 
     if (sourceChanged) {
       setReadySource(null);
 
-      console.log(
-        '[RADICAL ENGINE] New audio source selected; waiting for load:',
-        source
-      );
-
+      console.log('[RADICAL ENGINE] Loading new audio source:', source);
       return;
     }
 
-    if (entryChanged) {
-      console.log('[RADICAL ENGINE] New queue entry selected:', {
-        trackId,
-        source,
-        sourceAlreadyReady: readySourceRef.current === source,
-      });
+    if (entryChanged && readySourceRef.current === source && audioHandle) {
+      try {
+        audioHandle.seekToTime(0);
+        console.log('[RADICAL ENGINE] Same-source entry reset:', trackId);
+      } catch (error) {
+        console.error('[RADICAL ENGINE] Same-source seek failed:', error);
 
-      if (readySourceRef.current === source && audioHandle) {
-        try {
-          audioHandle.seekToTime(0);
-
-          console.log(
-            '[RADICAL ENGINE] Same-source queue transition reset to 0:00:',
-            trackId
-          );
-        } catch (error) {
-          console.error(
-            '[RADICAL ENGINE] Same-source seek failed:',
-            error
-          );
-
-          callbacksRef.current.onError?.(
-            error instanceof Error
-              ? error
-              : new Error('Unable to restart the selected track.')
-          );
-        }
+        callbacksRef.current.onError?.(
+          error instanceof Error
+            ? error
+            : new Error('Unable to restart the selected track.')
+        );
       }
     }
   }, [source, trackId]);
 
-  // Apply EQ changes immediately without rebuilding the graph.
   useEffect(() => {
     if (!graphRef.current) return;
     if (String(audioContext.state) === 'closed') return;
 
     try {
       graphRef.current.update(settings);
-
-      console.log('[RADICAL ENGINE] Equalizer settings applied:', {
-        enabled: settings.enabled,
-        preset: settings.preset,
-        bands: settings.bands,
-        bassBoost: settings.bassBoost,
-        clarity: settings.clarity,
-        spatial: settings.spatial,
-        roomEffect: settings.roomEffect,
-        roomAmount: settings.roomAmount,
-      });
     } catch (error) {
-      console.error(
-        '[RADICAL ENGINE] Equalizer update failed:',
-        error
-      );
+      console.error('[RADICAL ENGINE] Equalizer update failed:', error);
     }
   }, [settings, audioContext]);
 
-  // Start playback only after the currently selected source has loaded.
+  /*
+   * One guarded playback request at a time.
+   * Stale asynchronous requests cannot start an old track.
+   */
   useEffect(() => {
     if (readySource !== source) return;
 
@@ -352,7 +310,11 @@ export const AudioEngine = forwardRef<
     const requestId = ++playRequestRef.current;
 
     if (!shouldPlay) {
-      audioRef.current?.pause();
+      try {
+        audioRef.current?.pause();
+      } catch (error) {
+        console.warn('[RADICAL ENGINE] Pause request failed:', error);
+      }
 
       return () => {
         cancelled = true;
@@ -363,14 +325,9 @@ export const AudioEngine = forwardRef<
       try {
         if (!mountedRef.current) return;
 
-        if (audioContext.state === 'closed') {
+        if (String(audioContext.state) === 'closed') {
           throw new Error('The audio context is closed.');
         }
-
-        console.log(
-          '[RADICAL ENGINE] Resuming audio context for:',
-          source
-        );
 
         await audioContext.resume();
 
@@ -382,7 +339,6 @@ export const AudioEngine = forwardRef<
           return;
         }
 
-        if (String(audioContext.state) === 'closed') return;
         if (!shouldPlayRef.current) return;
 
         const audioHandle = audioRef.current;
@@ -394,11 +350,6 @@ export const AudioEngine = forwardRef<
         if (!graphRef.current) {
           throw new Error('The equalizer graph is not ready.');
         }
-
-        console.log(
-          '[RADICAL ENGINE] Starting selected track:',
-          source
-        );
 
         await (
           audioHandle as unknown as {
@@ -414,10 +365,7 @@ export const AudioEngine = forwardRef<
           return;
         }
 
-        console.log(
-          '[RADICAL ENGINE] Native play operation completed:',
-          source
-        );
+        console.log('[RADICAL ENGINE] Playback started:', source);
       } catch (error) {
         if (
           cancelled ||
@@ -427,10 +375,7 @@ export const AudioEngine = forwardRef<
           return;
         }
 
-        console.error(
-          '[RADICAL ENGINE] Playback start failed:',
-          error
-        );
+        console.error('[RADICAL ENGINE] Playback start failed:', error);
 
         callbacksRef.current.onError?.(
           error instanceof Error
@@ -455,14 +400,13 @@ export const AudioEngine = forwardRef<
           try {
             if (!mountedRef.current) return;
 
-            if (audioContext.state === 'closed') {
+            if (String(audioContext.state) === 'closed') {
               throw new Error('The audio context is closed.');
             }
 
             await audioContext.resume();
 
-            if (!mountedRef.current) return;
-            if (String(audioContext.state) === 'closed') return;
+            if (!mountedRef.current || !shouldPlayRef.current) return;
 
             const audioHandle = audioRef.current;
 
@@ -470,16 +414,15 @@ export const AudioEngine = forwardRef<
               throw new Error('Audio element is unavailable.');
             }
 
-            audioHandle.play();
+            await (
+              audioHandle as unknown as {
+                play: () => Promise<void>;
+              }
+            ).play();
 
-            console.log(
-              '[RADICAL ENGINE] Imperative play request sent.'
-            );
+            console.log('[RADICAL ENGINE] Imperative playback started.');
           } catch (error) {
-            console.error(
-              '[RADICAL ENGINE] Imperative playback failed:',
-              error
-            );
+            console.error('[RADICAL ENGINE] Imperative playback failed:', error);
 
             if (!mountedRef.current) return;
 
@@ -493,11 +436,19 @@ export const AudioEngine = forwardRef<
       },
 
       pause: () => {
-        audioRef.current?.pause();
+        try {
+          audioRef.current?.pause();
+        } catch (error) {
+          console.warn('[RADICAL ENGINE] Imperative pause failed:', error);
+        }
       },
 
       seekTo: (seconds: number) => {
-        audioRef.current?.seekToTime(Math.max(0, seconds));
+        try {
+          audioRef.current?.seekToTime(Math.max(0, seconds));
+        } catch (error) {
+          console.warn('[RADICAL ENGINE] Seek failed:', error);
+        }
       },
     }),
     [audioContext]
@@ -516,7 +467,6 @@ export const AudioEngine = forwardRef<
         if (!mountedRef.current) return;
 
         console.error('[RADICAL ENGINE] Audio component error:', error);
-
         setReadySource(null);
 
         callbacksRef.current.onError?.(error);
@@ -531,9 +481,6 @@ export const AudioEngine = forwardRef<
       }}
       onPlay={() => {
         if (!mountedRef.current) return;
-
-        console.log('[RADICAL ENGINE] Audio play event');
-
         callbacksRef.current.onPlay?.();
       }}
       onPause={() => {
@@ -546,9 +493,6 @@ export const AudioEngine = forwardRef<
       }}
       onPlaying={() => {
         if (!mountedRef.current) return;
-
-        console.log('[RADICAL ENGINE] Audio playing event');
-
         callbacksRef.current.onPlaying?.();
       }}
     />
@@ -556,4 +500,3 @@ export const AudioEngine = forwardRef<
 });
 
 AudioEngine.displayName = 'AudioEngine';
-

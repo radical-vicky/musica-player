@@ -1,0 +1,7 @@
+﻿adb.exe : - waiting for device -
+At line:11 char:1
++ & $adb logcat -b crash -d -v threadtime 2>&1 |
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (- waiting for device -:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

@@ -1,8 +1,9 @@
-﻿import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -15,9 +16,29 @@ import { router } from 'expo-router';
 import { MusicTrack, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
 
+type SortOption =
+  | 'recent'
+  | 'title-asc'
+  | 'title-desc'
+  | 'artist'
+  | 'shortest'
+  | 'longest';
+
+type FilterOption = 'all' | 'favorites';
+
+const sortOptions: { label: string; value: SortOption }[] = [
+  { label: 'Recently Added', value: 'recent' },
+  { label: 'Title A–Z', value: 'title-asc' },
+  { label: 'Title Z–A', value: 'title-desc' },
+  { label: 'Artist', value: 'artist' },
+  { label: 'Shortest', value: 'shortest' },
+  { label: 'Longest', value: 'longest' },
+];
+
 const formatDuration = (seconds: number) => {
-  const minutes = Math.floor(seconds / 60);
-  const remaining = Math.floor(seconds % 60);
+  const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+  const minutes = Math.floor(safeSeconds / 60);
+  const remaining = safeSeconds % 60;
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
 
@@ -39,17 +60,86 @@ export default function AllSongsScreen() {
 
   const [searchVisible, setSearchVisible] = useState(false);
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [filterBy, setFilterBy] = useState<FilterOption>('all');
+  const [isUpdating, setIsUpdating] = useState(false);
+  const hasMountedRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    setIsUpdating(true);
+
+    const timer = setTimeout(() => {
+      setIsUpdating(false);
+    }, 180);
+
+    return () => clearTimeout(timer);
+  }, [sortBy, filterBy, search, favorites]);
 
   const filteredSongs = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return tracks;
 
-    return tracks.filter((song) =>
-      `${song.title} ${song.artist} ${song.album} ${song.filename}`
-        .toLowerCase()
-        .includes(query)
-    );
-  }, [tracks, search]);
+    let result = tracks.filter((song) => {
+      const matchesSearch =
+        !query ||
+        `${song.title} ${song.artist} ${song.album} ${song.filename}`
+          .toLowerCase()
+          .includes(query);
+
+      const matchesFilter =
+        filterBy === 'all' || favorites.includes(song.id);
+
+      return matchesSearch && matchesFilter;
+    });
+
+    if (sortBy !== 'recent') {
+      result = [...result];
+
+      switch (sortBy) {
+        case 'title-asc':
+          result.sort((a, b) =>
+            a.title.localeCompare(b.title, undefined, {
+              sensitivity: 'base',
+              numeric: true,
+            })
+          );
+          break;
+
+        case 'title-desc':
+          result.sort((a, b) =>
+            b.title.localeCompare(a.title, undefined, {
+              sensitivity: 'base',
+              numeric: true,
+            })
+          );
+          break;
+
+        case 'artist':
+          result.sort((a, b) =>
+            (a.artist || 'Unknown Artist').localeCompare(
+              b.artist || 'Unknown Artist',
+              undefined,
+              { sensitivity: 'base', numeric: true }
+            )
+          );
+          break;
+
+        case 'shortest':
+          result.sort((a, b) => a.duration - b.duration);
+          break;
+
+        case 'longest':
+          result.sort((a, b) => b.duration - a.duration);
+          break;
+      }
+    }
+
+    return result;
+  }, [tracks, search, favorites, filterBy, sortBy]);
 
   const renderSong = ({ item, index }: { item: MusicTrack; index: number }) => {
     const active = currentTrack?.id === item.id;
@@ -76,7 +166,7 @@ export default function AllSongsScreen() {
             {item.title}
           </Text>
           <Text numberOfLines={1} style={styles.songSubtitle}>
-            {item.artist} · {formatDuration(item.duration)}
+            {item.artist || 'Unknown Artist'} · {formatDuration(item.duration)}
           </Text>
         </View>
 
@@ -84,6 +174,8 @@ export default function AllSongsScreen() {
           hitSlop={10}
           onPress={() => toggleFavorite(item.id)}
           style={styles.actionButton}
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? 'Remove from favourites' : 'Add to favourites'}
         >
           <Ionicons
             name={favorite ? 'heart' : 'heart-outline'}
@@ -99,6 +191,8 @@ export default function AllSongsScreen() {
             else void playTrack(item, filteredSongs);
           }}
           style={styles.actionButton}
+          accessibilityRole="button"
+          accessibilityLabel={active && isPlaying ? 'Pause song' : 'Play song'}
         >
           <Ionicons
             name={active && isPlaying ? 'pause' : 'play'}
@@ -153,8 +247,95 @@ export default function AllSongsScreen() {
         <View style={styles.libraryInfo}>
           <Text style={styles.libraryLabel}>YOUR MUSIC COLLECTION</Text>
           <Text style={styles.songCount}>
-            {isLoading ? 'Scanning music...' : `${filteredSongs.length} songs`}
+            {isLoading ? 'Scanning music...' : `${filteredSongs.length} of ${tracks.length} songs`}
           </Text>
+        </View>
+
+        <View style={styles.filterSection}>
+          <View style={styles.filterHeading}>
+            <Text style={styles.controlLabel}>FILTER</Text>
+            <Text style={styles.controlHint}>Choose your collection</Text>
+          </View>
+
+          <View style={styles.filterButtons}>
+            <Pressable
+              onPress={() => setFilterBy('all')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filterBy === 'all' }}
+              style={[styles.filterButton, filterBy === 'all' && styles.filterButtonActive]}
+            >
+              <Ionicons
+                name="musical-notes-outline"
+                size={15}
+                color={filterBy === 'all' ? '#080808' : '#999999'}
+              />
+              <Text style={[styles.filterText, filterBy === 'all' && styles.filterTextActive]}>
+                All Songs
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setFilterBy('favorites')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filterBy === 'favorites' }}
+              style={[styles.filterButton, filterBy === 'favorites' && styles.filterButtonActive]}
+            >
+              <Ionicons
+                name="heart"
+                size={15}
+                color={filterBy === 'favorites' ? '#080808' : '#999999'}
+              />
+              <Text style={[styles.filterText, filterBy === 'favorites' && styles.filterTextActive]}>
+                Favourites
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.sortSection}>
+          <View style={styles.sortHeading}>
+            <Text style={styles.controlLabel}>SORT BY</Text>
+            {isUpdating && (
+              <View style={styles.updatingIndicator}>
+                <ActivityIndicator size="small" color="#FF9900" />
+                <Text style={styles.updatingText}>Updating...</Text>
+              </View>
+            )}
+            <Text style={styles.activeSort}>
+              {sortOptions.find((option) => option.value === sortBy)?.label}
+            </Text>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sortOptions}
+          >
+            {sortOptions.map((option) => {
+              const active = sortBy === option.value;
+
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => setSortBy(option.value)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.sortChip, active && styles.sortChipActive]}
+                >
+                  {active && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={14}
+                      color="#080808"
+                    />
+                  )}
+                  <Text style={[styles.sortChipText, active && styles.sortChipTextActive]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {!permissionChecked || isLoading ? (
@@ -184,14 +365,24 @@ export default function AllSongsScreen() {
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>
-                <Ionicons name="musical-notes-outline" size={48} color="#FF9900" />
+                <Ionicons
+                  name={filterBy === 'favorites' ? 'heart-outline' : 'musical-notes-outline'}
+                  size={48}
+                  color="#FF9900"
+                />
                 <Text style={styles.emptyTitle}>
-                  {tracks.length === 0 ? 'No music found' : 'No songs found'}
+                  {tracks.length === 0
+                    ? 'No music found'
+                    : filterBy === 'favorites' && favorites.length === 0
+                      ? 'No favourites yet'
+                      : 'No songs found'}
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {tracks.length === 0
                     ? 'Add audio files to your device and scan again.'
-                    : 'Try another search.'}
+                    : filterBy === 'favorites' && favorites.length === 0
+                      ? 'Tap the heart beside a song to add it to your favourites.'
+                      : 'Try another search or change your filters.'}
                 </Text>
 
                 {tracks.length === 0 && (
@@ -245,9 +436,61 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginLeft: 5 },
   headerSearch: { flex: 1, color: '#FFFFFF', fontSize: 14, marginLeft: 5 },
   searchButton: { width: 37, alignItems: 'flex-end', justifyContent: 'center' },
-  libraryInfo: { paddingTop: 10, paddingBottom: 15 },
+  libraryInfo: { paddingTop: 10, paddingBottom: 13 },
   libraryLabel: { color: '#777777', fontSize: 9, letterSpacing: 1.8, fontWeight: '800' },
   songCount: { color: '#AFAFAF', fontSize: 12, marginTop: 5 },
+  filterSection: { paddingBottom: 13 },
+  filterHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 },
+  controlLabel: { color: '#888888', fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
+  controlHint: { color: '#555555', fontSize: 9 },
+  filterButtons: { flexDirection: 'row', gap: 9 },
+  filterButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 35,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#292929',
+    backgroundColor: '#101010',
+  },
+  filterButtonActive: { backgroundColor: '#FF9900', borderColor: '#FF9900' },
+  filterText: { color: '#AAAAAA', fontSize: 10, fontWeight: '700' },
+  filterTextActive: { color: '#080808' },
+  sortSection: { paddingBottom: 12 },
+  sortHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 9 },
+  activeSort: { color: '#FF9900', fontSize: 10, fontWeight: '800' },
+  updatingIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 'auto',
+    marginRight: 9,
+  },
+  updatingText: {
+    color: '#FF9900',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  sortOptions: { gap: 8, paddingRight: 5 },
+  sortChip: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#292929',
+    backgroundColor: '#101010',
+  },
+  sortChipActive: { borderColor: '#FF9900', backgroundColor: '#FF9900' },
+  sortChipText: { color: '#999999', fontSize: 9, fontWeight: '700' },
+  sortChipTextActive: { color: '#080808', fontWeight: '900' },
   listContent: { paddingBottom: 15 },
   songRow: {
     minHeight: 67,
@@ -274,7 +517,7 @@ const styles = StyleSheet.create({
   centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 25 },
   stateText: { color: '#999999', fontSize: 13, marginTop: 14 },
   emptyList: { flexGrow: 1, justifyContent: 'center' },
-  emptyState: { alignItems: 'center', paddingHorizontal: 25 },
+  emptyState: { alignItems: 'center', paddingHorizontal: 25, paddingVertical: 35 },
   emptyTitle: {
     color: '#FFFFFF',
     fontSize: 18,

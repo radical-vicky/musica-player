@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import {
   Image,
   Pressable,
@@ -109,15 +109,27 @@ export default function NowPlayingScreen() {
             <Text style={styles.headerLabel}>RADICAL PLAYER</Text>
           </View>
 
-          <Pressable
-            onPress={() => router.push('/equalizer')}
-            hitSlop={12}
-            style={styles.headerButton}
-            accessibilityRole="button"
-            accessibilityLabel="Open equalizer"
-          >
-            <Ionicons name="options-outline" size={25} color="#FF9900" />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => router.push('/queue')}
+              hitSlop={12}
+              style={styles.headerButton}
+              accessibilityRole="button"
+              accessibilityLabel="Open Up Next queue"
+            >
+              <Ionicons name="list-outline" size={24} color="#FFFFFF" />
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/equalizer')}
+              hitSlop={12}
+              style={styles.headerButton}
+              accessibilityRole="button"
+              accessibilityLabel="Open equalizer"
+            >
+              <Ionicons name="options-outline" size={25} color="#FF9900" />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.artworkStage}>
@@ -280,6 +292,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   headerButton: {
     width: 38,
