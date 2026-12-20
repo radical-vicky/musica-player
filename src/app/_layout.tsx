@@ -1,18 +1,49 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+﻿import React from 'react';
+import { StatusBar } from 'react-native';
+import { Stack } from 'expo-router';
+import { NavigationBar } from 'expo-navigation-bar';
+import * as SystemUI from 'expo-system-ui';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+} from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { MusicProvider } from '../providers/MusicProvider';
+import { EqualizerProvider } from '../providers/EqualizerProvider';
 
-SplashScreen.preventAutoHideAsync();
+SystemUI.setBackgroundColorAsync('#050505').catch(() => {});
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export default function RootLayout() {
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <EqualizerProvider>
+        <MusicProvider>
+          <SafeAreaView
+            edges={['top']}
+            style={{
+              flex: 1,
+              backgroundColor: '#050505',
+            }}
+          >
+            <StatusBar
+              barStyle="light-content"
+            />
+
+            <NavigationBar hidden style="dark" />
+
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: {
+                  backgroundColor: '#050505',
+                },
+                animation: 'fade',
+              }}
+            />
+          </SafeAreaView>
+        </MusicProvider>
+      </EqualizerProvider>
+    </SafeAreaProvider>
   );
 }
+

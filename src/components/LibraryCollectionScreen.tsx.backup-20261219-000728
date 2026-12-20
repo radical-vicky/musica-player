@@ -1,0 +1,225 @@
+﻿import React, { useMemo } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  SafeAreaView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { MusicTrack, useMusic } from '../providers/MusicProvider';
+
+type CollectionType = 'artists' | 'albums' | 'folders' | 'favourites';
+
+type Props = {
+  type: CollectionType;
+};
+
+export default function LibraryCollectionScreen({ type }: Props) {
+  const {
+    tracks,
+    favorites,
+    isLoading,
+    playTrack,
+    requestMusicPermission,
+  } = useMusic();
+
+  const title = {
+    artists: 'Artists',
+    albums: 'Albums',
+    folders: 'Folders',
+    favourites: 'Favourites',
+  }[type];
+
+  const collection = useMemo(() => {
+    if (type === 'favourites') {
+      return tracks.filter((track) => favorites.includes(track.id));
+    }
+
+    const key = type === 'artists' ? 'artist' : type === 'albums' ? 'album' : 'filename';
+    const groups = new Map<string, MusicTrack[]>();
+
+    tracks.forEach((track) => {
+      let value = track[key as keyof MusicTrack] as string;
+
+      if (type === 'folders') {
+        const normalized = track.uri.replace(/\\/g, '/');
+        const parts = normalized.split('/');
+        value = parts.length > 2 ? parts[parts.length - 2] : 'Device music';
+      }
+
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value)!.push(track);
+    });
+
+    return Array.from(groups.entries())
+      .map(([name, songs]) => ({
+        id: name,
+        name,
+        songs,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [tracks, favorites, type]);
+
+  const [selectedCollection, setSelectedCollection] = React.useState<string | null>(null);
+
+  const selectedTracks = useMemo(() => {
+    if (!selectedCollection) return [];
+    const item = collection.find((entry) => entry.id === selectedCollection);
+    return item && 'songs' in item ? item.songs : [];
+  }, [collection, selectedCollection]);
+
+  const isTrackList = type === 'favourites' || selectedCollection !== null;
+
+  const renderTrack = ({ item }: { item: MusicTrack }) => (
+    <Pressable
+      style={styles.trackRow}
+      onPress={() => void playTrack(item, selectedTracks.length ? selectedTracks : collection as MusicTrack[])}
+    >
+      <View style={styles.trackArtwork}>
+        <Ionicons name="musical-note" size={19} color="#FF9900" />
+      </View>
+      <View style={styles.trackInfo}>
+        <Text numberOfLines={1} style={styles.trackTitle}>{item.title}</Text>
+        <Text numberOfLines={1} style={styles.trackArtist}>{item.artist}</Text>
+      </View>
+      <Ionicons name="play-circle-outline" size={25} color="#FF9900" />
+    </Pressable>
+  );
+
+  const renderCollection = ({ item }: { item: { id: string; name: string; songs: MusicTrack[] } }) => (
+    <Pressable style={styles.collectionRow} onPress={() => setSelectedCollection(item.id)}>
+      <View style={styles.collectionArtwork}>
+        <Ionicons
+          name={type === 'artists' ? 'person' : type === 'albums' ? 'albums' : 'folder'}
+          size={23}
+          color="#FF9900"
+        />
+      </View>
+      <View style={styles.trackInfo}>
+        <Text numberOfLines={1} style={styles.trackTitle}>{item.name}</Text>
+        <Text style={styles.trackArtist}>
+          {item.songs.length} {item.songs.length === 1 ? 'song' : 'songs'}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={19} color="#777777" />
+    </Pressable>
+  );
+
+  const data = isTrackList
+    ? (type === 'favourites' ? collection : selectedTracks)
+    : collection;
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="light-content" />
+      <View style={styles.header}>
+        <Pressable onPress={() => {
+          if (selectedCollection) setSelectedCollection(null);
+          else router.back();
+        }} hitSlop={12}>
+          <Ionicons name="arrow-back" size={25} color="#FFFFFF" />
+        </Pressable>
+        <Text style={styles.heading}>
+          {selectedCollection ? selectedCollection : title}
+        </Text>
+        <View style={{ width: 25 }} />
+      </View>
+
+      {isLoading ? (
+        <View style={styles.center}>
+          <ActivityIndicator color="#FF9900" size="large" />
+          <Text style={styles.emptyText}>Scanning your music...</Text>
+        </View>
+      ) : !tracks.length ? (
+        <View style={styles.center}>
+          <Ionicons name="musical-notes-outline" size={52} color="#555555" />
+          <Text style={styles.emptyTitle}>Your library is empty</Text>
+          <Text style={styles.emptyText}>Allow access to audio files to see your music here.</Text>
+          <Pressable style={styles.actionButton} onPress={() => void requestMusicPermission()}>
+            <Text style={styles.actionText}>Allow music access</Text>
+          </Pressable>
+        </View>
+      ) : !data.length ? (
+        <View style={styles.center}>
+          <Ionicons
+            name={type === 'favourites' ? 'heart-outline' : 'musical-notes-outline'}
+            size={52}
+            color="#555555"
+          />
+          <Text style={styles.emptyTitle}>
+            {type === 'favourites' ? 'No favourites yet' : 'Nothing here yet'}
+          </Text>
+          <Text style={styles.emptyText}>
+            {type === 'favourites'
+              ? 'Save songs using the heart button to find them here.'
+              : 'No music collections are available yet.'}
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={data as any[]}
+          keyExtractor={(item) => item.id}
+          renderItem={isTrackList ? renderTrack : renderCollection}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#050505' },
+  header: {
+    height: 62,
+    paddingHorizontal: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heading: { color: '#FFFFFF', fontSize: 21, fontWeight: '900' },
+  list: { paddingHorizontal: 19, paddingBottom: 35 },
+  trackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#171717',
+  },
+  collectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#171717',
+  },
+  trackArtwork: {
+    width: 47,
+    height: 47,
+    borderRadius: 9,
+    backgroundColor: '#151515',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  collectionArtwork: {
+    width: 53,
+    height: 53,
+    borderRadius: 12,
+    backgroundColor: '#151515',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackInfo: { flex: 1, marginLeft: 13, marginRight: 10 },
+  trackTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  trackArtist: { color: '#858585', fontSize: 11, marginTop: 5 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 35 },
+  emptyTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 18 },
+  emptyText: { color: '#858585', fontSize: 12, textAlign: 'center', lineHeight: 19, marginTop: 9 },
+  actionButton: { backgroundColor: '#FF9900', borderRadius: 25, paddingHorizontal: 22, paddingVertical: 13, marginTop: 22 },
+  actionText: { color: '#080808', fontWeight: '900', fontSize: 12 },
+});
