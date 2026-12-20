@@ -337,6 +337,14 @@ export function createEqualizerAudioGraph(
         } catch {}
       });
 
+      /*
+       * Drop the impulse response buffer so the native convolver can
+       * release its AudioBuffer memory.
+       */
+      try {
+        convolver.buffer = null;
+      } catch {}
+
       impulseCache.clear();
     },
   };

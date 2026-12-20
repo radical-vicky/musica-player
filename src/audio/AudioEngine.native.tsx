@@ -86,6 +86,7 @@ export const AudioEngine = forwardRef<
 ) {
   const audioRef = useRef<AudioTagHandle>(null);
   const graphRef = useRef<EqualizerAudioGraph | null>(null);
+  const sourceNodeRef = useRef<any>(null);
 
   // The getter returns the same context across component remounts.
   const [audioContext] = useState(() => getSharedAudioContext());
@@ -143,6 +144,17 @@ export const AudioEngine = forwardRef<
     } finally {
       graphRef.current = null;
     }
+
+    /*
+     * The MediaElementAudioSourceNode is bound to the native <Audio>
+     * element. Disconnecting and dropping the reference is required to
+     * let the native element be released when the source changes.
+     */
+    try {
+      sourceNodeRef.current?.disconnect?.();
+    } catch {}
+
+    sourceNodeRef.current = null;
   }, []);
 
   /*
@@ -178,16 +190,21 @@ export const AudioEngine = forwardRef<
         disposeGraph();
 
         /*
-         * Suspend instead of close. The singleton can be resumed
-         * when the next track is loaded.
+         * Close instead of suspend so native audio resources and
+         * buffers are actually freed. A fresh context is created on
+         * the next mount through getSharedAudioContext().
          */
         if (String(audioContext.state) !== 'closed') {
-          void audioContext.suspend().catch((error) => {
+          void audioContext.close().catch((error) => {
             console.warn(
-              '[RADICAL ENGINE] Context suspend warning:',
+              '[RADICAL ENGINE] Context close warning:',
               error
             );
           });
+        }
+
+        if (sharedAudioContext === audioContext) {
+          sharedAudioContext = null;
         }
       }, 250);
     };
@@ -217,6 +234,8 @@ export const AudioEngine = forwardRef<
 
         const sourceNode =
           audioContext.createMediaElementSource(audioHandle);
+
+        sourceNodeRef.current = sourceNode;
 
         graphRef.current = createEqualizerAudioGraph(
           audioContext,
@@ -266,6 +285,13 @@ export const AudioEngine = forwardRef<
     }
 
     if (sourceChanged) {
+      /*
+       * Release the previous graph and source node before loading the
+       * next source. Without this, native decoder and EQ nodes are only
+       * ever added and never freed.
+       */
+      disposeGraph();
+
       setReadySource(null);
 
       console.log('[RADICAL ENGINE] Loading new audio source:', source);
@@ -286,7 +312,7 @@ export const AudioEngine = forwardRef<
         );
       }
     }
-  }, [source, trackId]);
+  }, [source, trackId, disposeGraph]);
 
   useEffect(() => {
     if (!graphRef.current) return;

@@ -838,6 +838,7 @@ export function MusicProvider({
       });
     };
   }, []);
+
   // Update the media notification when the track or playback state changes.
   // Position updates are sent in five-second intervals to avoid excessive
   // native notification updates.
@@ -931,23 +932,21 @@ export function MusicProvider({
 
   return (
     <MusicContext.Provider value={value}>
-      {currentTrack ? (
-        <AudioEngine
-          ref={engineRef}
-          source={currentTrack.uri}
-          trackId={currentTrack.id}
-          settings={equalizer}
-          shouldPlay={playbackRequested}
-          onLoad={handleEngineLoad}
-          onError={handleEngineError}
-          onPositionChange={handlePositionChange}
-          onEnded={handleEnded}
-          onPlay={handleEnginePlay}
-          onPause={handleEnginePause}
-          onWaiting={handleEngineWaiting}
-          onPlaying={handleEnginePlaying}
-        />
-      ) : null}
+      <AudioEngine
+        ref={engineRef}
+        source={currentTrack?.uri ?? ''}
+        trackId={currentTrack?.id ?? ''}
+        settings={equalizer}
+        shouldPlay={playbackRequested}
+        onLoad={handleEngineLoad}
+        onError={handleEngineError}
+        onPositionChange={handlePositionChange}
+        onEnded={handleEnded}
+        onPlay={handleEnginePlay}
+        onPause={handleEnginePause}
+        onWaiting={handleEngineWaiting}
+        onPlaying={handleEnginePlaying}
+      />
 
       {children}
     </MusicContext.Provider>
@@ -963,8 +962,3 @@ export function useMusic() {
 
   return context;
 }
-
-
-
-
-
