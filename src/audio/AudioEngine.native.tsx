@@ -10,9 +10,9 @@ import React, {
 } from 'react';
 
 import {
-  Audio,
   AudioContext,
-  type AudioTagHandle,
+  AudioBufferSourceNode,
+  type AudioBuffer,
 } from 'react-native-audio-api';
 
 import {
@@ -43,11 +43,10 @@ export type AudioEngineProps = {
   onError?: (error: Error) => void;
 };
 
-/*
- * One native AudioContext for the lifetime of the JS runtime.
- * React Strict Mode and component remounts can call the getter
- * repeatedly without constructing additional native contexts.
- */
+/* ------------------------------------------------------------------ */
+/* Shared AudioContext (rebuilt after close, to release native audio)  */
+/* ------------------------------------------------------------------ */
+
 let sharedAudioContext: AudioContext | null = null;
 
 function getSharedAudioContext(): AudioContext {
@@ -63,6 +62,61 @@ function getSharedAudioContext(): AudioContext {
 
   return sharedAudioContext;
 }
+
+/* ------------------------------------------------------------------ */
+/* File → ArrayBuffer                                                  */
+/* ------------------------------------------------------------------ */
+
+function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binaryString =
+    typeof atob === 'function'
+      ? atob(base64)
+      : (() => {
+          const chars =
+            'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+          let output = '';
+          let buffer = 0;
+          let bits = 0;
+          for (let i = 0; i < base64.length; i += 1) {
+            const c = base64.charAt(i);
+            if (c === '=') break;
+            const idx = chars.indexOf(c);
+            if (idx < 0) continue;
+            buffer = (buffer << 6) | idx;
+            bits += 6;
+            if (bits >= 8) {
+              bits -= 8;
+              output += String.fromCharCode((buffer >> bits) & 0xff);
+            }
+          }
+          return output;
+        })();
+
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+
+  return bytes.buffer;
+}
+
+async function readFileAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const FileSystem = require('expo-file-system/legacy');
+
+  const normalized = uri.startsWith('file://') ? uri : `file://${uri}`;
+
+  const base64 = await FileSystem.readAsStringAsync(normalized, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  return base64ToArrayBuffer(base64);
+}
+
+/* ------------------------------------------------------------------ */
+/* Component                                                           */
+/* ------------------------------------------------------------------ */
 
 export const AudioEngine = forwardRef<
   AudioEngineHandle,
@@ -84,11 +138,16 @@ export const AudioEngine = forwardRef<
   },
   forwardedRef
 ) {
-  const audioRef = useRef<AudioTagHandle>(null);
   const graphRef = useRef<EqualizerAudioGraph | null>(null);
-  const sourceNodeRef = useRef<any>(null);
+  const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
 
-  // The getter returns the same context across component remounts.
+  const bufferRef = useRef<AudioBuffer | null>(null);
+  const offsetAtStartRef = useRef(0);
+  const startedAtRef = useRef(0);
+  const playingRef = useRef(false);
+  const durationRef = useRef(0);
+  const sourceIdRef = useRef(0);
+
   const [audioContext, setAudioContext] = useState(
     () => getSharedAudioContext()
   );
@@ -104,11 +163,12 @@ export const AudioEngine = forwardRef<
   const previousTrackIdRef = useRef(trackId);
 
   const mountedRef = useRef(false);
-
+  const positionTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null
+  );
   const cleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
-
   const playRequestRef = useRef(0);
 
   settingsRef.current = settings;
@@ -138,6 +198,15 @@ export const AudioEngine = forwardRef<
     onError,
   };
 
+  /* ---------------- graph + source release ---------------- */
+
+  const stopPositionTimer = useCallback(() => {
+    if (positionTimerRef.current !== null) {
+      clearInterval(positionTimerRef.current);
+      positionTimerRef.current = null;
+    }
+  }, []);
+
   const disposeGraph = useCallback(() => {
     try {
       graphRef.current?.dispose();
@@ -146,50 +215,227 @@ export const AudioEngine = forwardRef<
     } finally {
       graphRef.current = null;
     }
-
-    /*
-     * The MediaElementAudioSourceNode is bound to the native <Audio>
-     * element. Disconnecting and dropping the reference is required to
-     * let the native element be released when the source changes.
-     */
-    try {
-      sourceNodeRef.current?.disconnect?.();
-    } catch {}
-
-    sourceNodeRef.current = null;
   }, []);
 
-  /*
-   * Close the current AudioContext and drop the shared reference.
-   * The next getSharedAudioContext() call constructs a fresh context.
-   * This is the only reliable way to release native audio resources in
-   * react-native-audio-api; suspend() does not free native memory.
-   */
-  const closeAudioContext = useCallback(
-    (context: AudioContext) => {
-      if (String(context.state) === 'closed') {
-        if (sharedAudioContext === context) {
-          sharedAudioContext = null;
-        }
-        return;
-      }
+  const stopCurrentSource = useCallback(() => {
+    const node = sourceNodeRef.current;
 
-      void context.close().catch((error) => {
-        console.warn('[RADICAL ENGINE] Context close warning:', error);
-      });
+    if (node) {
+      try {
+        node.onended = null;
+      } catch {}
 
-      if (sharedAudioContext === context) {
-        sharedAudioContext = null;
-      }
+      try {
+        node.stop();
+      } catch {}
+
+      try {
+        node.disconnect();
+      } catch {}
+    }
+
+    sourceNodeRef.current = null;
+    stopPositionTimer();
+  }, [stopPositionTimer]);
+
+  const closeAudioContext = useCallback((context: AudioContext) => {
+    if (String(context.state) === 'closed') {
+      if (sharedAudioContext === context) sharedAudioContext = null;
+      return;
+    }
+
+    void context.close().catch((error) => {
+      console.warn('[RADICAL ENGINE] Context close warning:', error);
+    });
+
+    if (sharedAudioContext === context) sharedAudioContext = null;
+  }, []);
+
+  const currentPosition = useCallback(() => {
+    if (!playingRef.current) return offsetAtStartRef.current;
+
+    const elapsed = (Date.now() - startedAtRef.current) / 1000;
+    const pos = offsetAtStartRef.current + elapsed;
+
+    return Math.max(0, Math.min(pos, durationRef.current));
+  }, []);
+
+  const buildGraphForSource = useCallback(
+    (sourceNode: any) => {
+      disposeGraph();
+      graphRef.current = createEqualizerAudioGraph(
+        audioContext,
+        sourceNode,
+        settingsRef.current
+      );
     },
-    []
+    [audioContext, disposeGraph]
   );
 
-  /*
-   * Do not close the shared AudioContext during component cleanup.
-   * A short deferred cleanup also protects React Strict Mode's
-   * development-only effect teardown/remount cycle.
-   */
+  const startCurrentSource = useCallback(
+    async (offsetSeconds: number) => {
+      const context = audioContext;
+
+      if (String(context.state) === 'closed') {
+        throw new Error('The audio context is closed.');
+      }
+
+      const buffer = bufferRef.current;
+
+      if (!buffer) {
+        throw new Error('Audio buffer is not ready.');
+      }
+
+      await context.resume();
+
+      if (!mountedRef.current) return;
+
+      stopCurrentSource();
+
+      const safeOffset = Math.max(
+        0,
+        Math.min(offsetSeconds, Math.max(0, buffer.duration - 0.05))
+      );
+
+      const node = context.createBufferSource();
+      node.buffer = buffer;
+
+      buildGraphForSource(node);
+
+      node.onended = () => {
+        if (!mountedRef.current) return;
+        if (sourceNodeRef.current !== node) return;
+
+        playingRef.current = false;
+        offsetAtStartRef.current = durationRef.current;
+        stopPositionTimer();
+        callbacksRef.current.onEnded?.();
+      };
+
+      node.start(0, safeOffset);
+
+      sourceNodeRef.current = node;
+      offsetAtStartRef.current = safeOffset;
+      startedAtRef.current = Date.now();
+      playingRef.current = true;
+
+      callbacksRef.current.onPlay?.();
+      callbacksRef.current.onPlaying?.();
+
+      stopPositionTimer();
+      positionTimerRef.current = setInterval(() => {
+        if (!mountedRef.current) return;
+        if (!playingRef.current) return;
+        callbacksRef.current.onPositionChange?.(currentPosition());
+      }, 250);
+    },
+    [audioContext, buildGraphForSource, currentPosition, stopCurrentSource, stopPositionTimer]
+  );
+
+  const loadSource = useCallback(
+    async (uri: string) => {
+      const mySourceId = ++sourceIdRef.current;
+
+      try {
+        callbacksRef.current.onWaiting?.();
+
+        const context = audioContext;
+
+        if (String(context.state) === 'closed') {
+          throw new Error('The audio context has been closed.');
+        }
+
+        const arrayBuffer = await readFileAsArrayBuffer(uri);
+
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        const decoded = await context.decodeAudioData(arrayBuffer);
+
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        bufferRef.current = decoded;
+        durationRef.current = decoded.duration || 0;
+        offsetAtStartRef.current = 0;
+        playingRef.current = false;
+
+        setReadySource(uri);
+
+        callbacksRef.current.onLoad?.();
+
+        if (shouldPlayRef.current) {
+          await startCurrentSource(0);
+        }
+      } catch (error) {
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        console.error('[RADICAL ENGINE] Load/decode failed:', error);
+
+        callbacksRef.current.onError?.(
+          error instanceof Error
+            ? error
+            : new Error('Unable to load this audio file.')
+        );
+      }
+    },
+    [audioContext, startCurrentSource]
+  );
+
+  /* ---------------- source change ---------------- */
+
+  useLayoutEffect(() => {
+    playRequestRef.current += 1;
+
+    const sourceChanged = previousSourceRef.current !== source;
+    const entryChanged = previousTrackIdRef.current !== trackId;
+
+    previousSourceRef.current = source;
+    previousTrackIdRef.current = trackId;
+
+    if (sourceChanged) {
+      stopCurrentSource();
+      disposeGraph();
+
+      setReadySource(null);
+
+      console.log(
+        '[RADICAL ENGINE] Closing audio context for source change. State:',
+        String(audioContext.state)
+      );
+
+      closeAudioContext(audioContext);
+
+      const freshContext = getSharedAudioContext();
+      setAudioContext(freshContext);
+
+      bufferRef.current = null;
+      durationRef.current = 0;
+      offsetAtStartRef.current = 0;
+      playingRef.current = false;
+
+      console.log('[RADICAL ENGINE] Loading new audio source:', source);
+
+      void loadSource(source);
+      return;
+    }
+
+    if (entryChanged && readySourceRef.current === source) {
+      console.log('[RADICAL ENGINE] Same-source entry reset:', trackId);
+
+      void startCurrentSource(0).catch((err) => {
+        console.warn('[RADICAL ENGINE] Same-source restart failed:', err);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, trackId, audioContext]);
+
+  /* ---------------- mount / unmount cleanup ---------------- */
+
   useLayoutEffect(() => {
     mountedRef.current = true;
 
@@ -209,136 +455,15 @@ export const AudioEngine = forwardRef<
 
         console.log('[RADICAL ENGINE] Releasing inactive audio graph.');
 
-        try {
-          audioRef.current?.pause();
-        } catch (error) {
-          console.warn('[RADICAL ENGINE] Pause during cleanup failed:', error);
-        }
-
+        stopCurrentSource();
         disposeGraph();
         closeAudioContext(audioContext);
       }, 250);
     };
-  }, [audioContext, disposeGraph, closeAudioContext]);
-
-  const handleLoad = useCallback(() => {
-    if (!mountedRef.current) return;
-
-    if (String(audioContext.state) === 'closed') {
-      callbacksRef.current.onError?.(
-        new Error('The audio context has been closed.')
-      );
-      return;
-    }
-
-    const loadedSource = sourceRef.current;
-
-    try {
-      const audioHandle = audioRef.current;
-
-      if (!audioHandle) {
-        throw new Error('Audio source is not ready.');
-      }
-
-      if (!graphRef.current) {
-        console.log('[RADICAL ENGINE] Creating persistent EQ graph.');
-
-        const sourceNode =
-          audioContext.createMediaElementSource(audioHandle);
-
-        sourceNodeRef.current = sourceNode;
-
-        graphRef.current = createEqualizerAudioGraph(
-          audioContext,
-          sourceNode,
-          settingsRef.current
-        );
-
-        console.log('[RADICAL ENGINE] EQ graph initialized.');
-      } else {
-        graphRef.current.update(settingsRef.current);
-      }
-
-      setReadySource(loadedSource);
-      callbacksRef.current.onLoad?.();
-    } catch (error) {
-      console.error('[RADICAL ENGINE] Load/graph error:', error);
-
-      setReadySource(null);
-
-      callbacksRef.current.onError?.(
-        error instanceof Error
-          ? error
-          : new Error('Unable to initialize audio playback.')
-      );
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioContext]);
 
-  /*
-   * Keep the Audio component mounted while changing tracks.
-   * This avoids repeatedly allocating native audio contexts.
-   */
-  useLayoutEffect(() => {
-    playRequestRef.current += 1;
-
-    const sourceChanged = previousSourceRef.current !== source;
-    const entryChanged = previousTrackIdRef.current !== trackId;
-
-    previousSourceRef.current = source;
-    previousTrackIdRef.current = trackId;
-
-    const audioHandle = audioRef.current;
-
-    try {
-      audioHandle?.pause();
-    } catch (error) {
-      console.warn('[RADICAL ENGINE] Track transition pause failed:', error);
-    }
-
-    if (sourceChanged) {
-      /*
-       * Release the previous graph, source node, and AudioContext before
-       * loading the next source. Without closing the context, native
-       * audio nodes, decoders, and buffers accumulate across track
-       * switches until the OS kills the process.
-       */
-      disposeGraph();
-
-      setReadySource(null);
-
-      console.log(
-        '[RADICAL ENGINE] Closing audio context for source change. State:',
-        String(audioContext.state)
-      );
-
-      closeAudioContext(audioContext);
-
-      /*
-       * Build a fresh context for the next source. React will re-render
-       * with the new context and the <Audio> element will reattach to it.
-       */
-      const freshContext = getSharedAudioContext();
-      setAudioContext(freshContext);
-
-      console.log('[RADICAL ENGINE] Loading new audio source:', source);
-      return;
-    }
-
-    if (entryChanged && readySourceRef.current === source && audioHandle) {
-      try {
-        audioHandle.seekToTime(0);
-        console.log('[RADICAL ENGINE] Same-source entry reset:', trackId);
-      } catch (error) {
-        console.error('[RADICAL ENGINE] Same-source seek failed:', error);
-
-        callbacksRef.current.onError?.(
-          error instanceof Error
-            ? error
-            : new Error('Unable to restart the selected track.')
-        );
-      }
-    }
-  }, [source, trackId, audioContext, disposeGraph, closeAudioContext]);
+  /* ---------------- settings → graph ---------------- */
 
   useEffect(() => {
     if (!graphRef.current) return;
@@ -351,10 +476,8 @@ export const AudioEngine = forwardRef<
     }
   }, [settings, audioContext]);
 
-  /*
-   * One guarded playback request at a time.
-   * Stale asynchronous requests cannot start an old track.
-   */
+  /* ---------------- shouldPlay ---------------- */
+
   useEffect(() => {
     if (readySource !== source) return;
 
@@ -362,10 +485,17 @@ export const AudioEngine = forwardRef<
     const requestId = ++playRequestRef.current;
 
     if (!shouldPlay) {
-      try {
-        audioRef.current?.pause();
-      } catch (error) {
-        console.warn('[RADICAL ENGINE] Pause request failed:', error);
+      const wasPlaying = playingRef.current;
+
+      if (wasPlaying) {
+        offsetAtStartRef.current = currentPosition();
+      }
+
+      stopCurrentSource();
+
+      if (wasPlaying) {
+        playingRef.current = false;
+        callbacksRef.current.onPause?.();
       }
 
       return () => {
@@ -373,59 +503,22 @@ export const AudioEngine = forwardRef<
       };
     }
 
-    const startPlayback = async () => {
+    const go = async () => {
       try {
         if (!mountedRef.current) return;
+        if (cancelled || requestId !== playRequestRef.current) return;
 
-        if (String(audioContext.state) === 'closed') {
-          throw new Error('The audio context is closed.');
-        }
+        if (playingRef.current) return;
 
-        await audioContext.resume();
+        const offset = offsetAtStartRef.current;
 
-        if (
-          cancelled ||
-          !mountedRef.current ||
-          requestId !== playRequestRef.current
-        ) {
-          return;
-        }
+        await startCurrentSource(offset);
 
-        if (!shouldPlayRef.current) return;
-
-        const audioHandle = audioRef.current;
-
-        if (!audioHandle) {
-          throw new Error('Audio element is unavailable.');
-        }
-
-        if (!graphRef.current) {
-          throw new Error('The equalizer graph is not ready.');
-        }
-
-        await (
-          audioHandle as unknown as {
-            play: () => Promise<void>;
-          }
-        ).play();
-
-        if (
-          cancelled ||
-          !mountedRef.current ||
-          requestId !== playRequestRef.current
-        ) {
-          return;
-        }
+        if (cancelled || requestId !== playRequestRef.current) return;
 
         console.log('[RADICAL ENGINE] Playback started:', source);
       } catch (error) {
-        if (
-          cancelled ||
-          !mountedRef.current ||
-          requestId !== playRequestRef.current
-        ) {
-          return;
-        }
+        if (cancelled || requestId !== playRequestRef.current) return;
 
         console.error('[RADICAL ENGINE] Playback start failed:', error);
 
@@ -437,12 +530,15 @@ export const AudioEngine = forwardRef<
       }
     };
 
-    void startPlayback();
+    void go();
 
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldPlay, readySource, source, trackId, audioContext]);
+
+  /* ---------------- imperative handle ---------------- */
 
   useImperativeHandle(
     forwardedRef,
@@ -451,26 +547,9 @@ export const AudioEngine = forwardRef<
         void (async () => {
           try {
             if (!mountedRef.current) return;
+            if (playingRef.current) return;
 
-            if (String(audioContext.state) === 'closed') {
-              throw new Error('The audio context is closed.');
-            }
-
-            await audioContext.resume();
-
-            if (!mountedRef.current || !shouldPlayRef.current) return;
-
-            const audioHandle = audioRef.current;
-
-            if (!audioHandle) {
-              throw new Error('Audio element is unavailable.');
-            }
-
-            await (
-              audioHandle as unknown as {
-                play: () => Promise<void>;
-              }
-            ).play();
+            await startCurrentSource(offsetAtStartRef.current);
 
             console.log('[RADICAL ENGINE] Imperative playback started.');
           } catch (error) {
@@ -489,7 +568,17 @@ export const AudioEngine = forwardRef<
 
       pause: () => {
         try {
-          audioRef.current?.pause();
+          const wasPlaying = playingRef.current;
+          const position = currentPosition();
+
+          stopCurrentSource();
+
+          offsetAtStartRef.current = position;
+          playingRef.current = false;
+
+          if (wasPlaying) {
+            callbacksRef.current.onPause?.();
+          }
         } catch (error) {
           console.warn('[RADICAL ENGINE] Imperative pause failed:', error);
         }
@@ -497,58 +586,32 @@ export const AudioEngine = forwardRef<
 
       seekTo: (seconds: number) => {
         try {
-          audioRef.current?.seekToTime(Math.max(0, seconds));
+          const safe = Math.max(
+            0,
+            Math.min(seconds, Math.max(0, durationRef.current - 0.05))
+          );
+
+          const wasPlaying = playingRef.current;
+
+          stopCurrentSource();
+
+          offsetAtStartRef.current = safe;
+          playingRef.current = false;
+
+          callbacksRef.current.onPositionChange?.(safe);
+
+          if (wasPlaying || shouldPlayRef.current) {
+            void startCurrentSource(safe);
+          }
         } catch (error) {
           console.warn('[RADICAL ENGINE] Seek failed:', error);
         }
       },
     }),
-    [audioContext]
+    [currentPosition, startCurrentSource, stopCurrentSource]
   );
 
-  return (
-    <Audio
-      ref={audioRef}
-      source={source}
-      context={audioContext}
-      autoPlay={false}
-      controls={false}
-      preload="auto"
-      onLoad={handleLoad}
-      onError={(error) => {
-        if (!mountedRef.current) return;
-
-        console.error('[RADICAL ENGINE] Audio component error:', error);
-        setReadySource(null);
-
-        callbacksRef.current.onError?.(error);
-      }}
-      onPositionChange={(seconds) => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onPositionChange?.(seconds);
-      }}
-      onEnded={() => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onEnded?.();
-      }}
-      onPlay={() => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onPlay?.();
-      }}
-      onPause={() => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onPause?.();
-      }}
-      onWaiting={() => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onWaiting?.();
-      }}
-      onPlaying={() => {
-        if (!mountedRef.current) return;
-        callbacksRef.current.onPlaying?.();
-      }}
-    />
-  );
+  return null;
 });
 
 AudioEngine.displayName = 'AudioEngine';
