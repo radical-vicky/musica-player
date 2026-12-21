@@ -1,4 +1,5 @@
-import React from 'react';
+﻿import React from 'react';
+import BottomNavigation from '../components/BottomNavigation';
 import {
   ScrollView,
   StatusBar,
@@ -11,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
-import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import {
   EQUALIZER_FREQUENCIES,
   EQUALIZER_PRESETS,
@@ -122,16 +123,24 @@ export default function EqualizerScreen() {
       <StatusBar barStyle="light-content" />
 
       <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()}>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => goBack()}
+          unstable_pressDelay={0}
+        >
           <Ionicons name="arrow-back" size={23} color={WHITE} />
         </Pressable>
 
-        <View style={styles.headerTitleWrap}>
+        <View style={styles.headerTitleWrap} pointerEvents="none">
           <Text style={styles.headerTitle}>Equalizer</Text>
           <Text style={styles.headerSubtitle}>Shape your sound</Text>
         </View>
 
-        <Pressable style={styles.resetButton} onPress={resetEqualizer}>
+        <Pressable
+          style={styles.resetButton}
+          onPress={resetEqualizer}
+          unstable_pressDelay={0}
+        >
           <Ionicons name="refresh-outline" size={19} color={ORANGE} />
           <Text style={styles.resetText}>Reset</Text>
         </Pressable>
@@ -140,6 +149,8 @@ export default function EqualizerScreen() {
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
       >
         <View style={styles.powerPanel}>
           <View style={styles.powerIcon}>
@@ -170,6 +181,8 @@ export default function EqualizerScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.presetList}
+          bounces={false}
+          overScrollMode="never"
         >
           {EQUALIZER_PRESETS.map((item) => {
             const selected = preset === item;
@@ -178,6 +191,7 @@ export default function EqualizerScreen() {
               <Pressable
                 key={item}
                 onPress={() => setPreset(item as EqualizerPreset)}
+                unstable_pressDelay={0}
                 style={[
                   styles.presetButton,
                   selected && styles.presetButtonActive,
@@ -300,6 +314,7 @@ export default function EqualizerScreen() {
                 <Pressable
                   key={effect}
                   onPress={() => setRoomEffect(effect as typeof roomEffect)}
+                  unstable_pressDelay={0}
                   style={[
                     styles.roomOption,
                     selected && styles.roomOptionActive,
@@ -350,6 +365,8 @@ export default function EqualizerScreen() {
           </Text>
         </View>
       </ScrollView>
+
+      <BottomNavigation activeTab="songs" />
     </SafeAreaView>
   );
 }

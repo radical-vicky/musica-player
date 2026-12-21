@@ -13,8 +13,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import { MusicPlaylist, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
+import BottomNavigation from '../components/BottomNavigation';
 
 export default function PlaylistsScreen() {
   const {
@@ -102,7 +104,7 @@ export default function PlaylistsScreen() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
+        <Pressable onPress={() => goBack()} hitSlop={12}>
           <Ionicons name="arrow-back" size={25} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.heading}>Playlists</Text>
@@ -171,6 +173,7 @@ export default function PlaylistsScreen() {
       </Modal>
 
       <MiniPlayer />
+      <BottomNavigation activeTab="playlists" />
     </SafeAreaView>
   );
 }
@@ -204,4 +207,6 @@ const styles = StyleSheet.create({
   saveButton: { backgroundColor: '#FF9900', borderRadius: 22, paddingHorizontal: 22, paddingVertical: 12 },
   saveText: { color: '#080808', fontWeight: '900' },
 });
+
+
 

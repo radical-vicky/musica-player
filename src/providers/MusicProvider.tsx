@@ -279,14 +279,9 @@ export function MusicProvider({
     track: MusicTrack,
     list?: MusicTrack[]
   ) => {
-    // Every playback source uses the complete All Songs library.
-    // The originating screen's filtered list must never replace the queue.
     const requestedQueue = tracks;
     void list;
 
-    // Ensure the selected track belongs to its queue.
-    // If a filtered list omitted it, put it first rather than allowing
-    // Next to resolve to the same track through an index of -1.
     const nextQueue = requestedQueue.some(
       (item) => item.id === track.id
     )
@@ -352,7 +347,6 @@ export function MusicProvider({
       (track) => track.id === activeTrack.id
     );
 
-    // Never silently fall back to index zero.
     if (currentIndex < 0) {
       console.warn(
         '[RADICAL PLAYBACK] Current track is missing from the active queue.',
@@ -422,7 +416,6 @@ export function MusicProvider({
     transitionLock.current = false;
     finishArmed.current = true;
 
-    // Loading remains active until the engine confirms playback.
     setIsLoading(playbackRequestedRef.current);
 
     console.log('[RADICAL PLAYBACK] Selected audio source loaded.');
@@ -445,8 +438,6 @@ export function MusicProvider({
   }, [setPlaybackRequest]);
 
   const handleEnginePlay = useCallback(() => {
-    // onPlay only means that a play request was issued.
-    // Actual playback is confirmed by onPlaying or position updates.
     console.log('[RADICAL PLAYBACK] Play request issued.');
   }, []);
 
@@ -701,7 +692,6 @@ export function MusicProvider({
       .filter((track): track is MusicTrack => !!track);
   }, [playlists, tracks]);
 
-  // Stop playback from the Android notification or system media controls.
   const stopFromNotification = useCallback(() => {
     notificationStoppedRef.current = true;
 
@@ -718,8 +708,6 @@ export function MusicProvider({
     });
   }, [setPlaybackRequest]);
 
-  // Keep the latest callbacks available without repeatedly recreating
-  // native media-control event subscriptions.
   const notificationHandlersRef = useRef({
     togglePlayback,
     setPlaybackRequest,
@@ -740,7 +728,6 @@ export function MusicProvider({
     currentTime,
   };
 
-  // Register Android media controls once for the lifetime of this provider.
   useEffect(() => {
     let mounted = true;
 
@@ -839,9 +826,6 @@ export function MusicProvider({
     };
   }, []);
 
-  // Update the media notification when the track or playback state changes.
-  // Position updates are sent in five-second intervals to avoid excessive
-  // native notification updates.
   const notificationTimeBucket = Math.floor(currentTime / 5) * 5;
 
   useEffect(() => {
@@ -857,7 +841,9 @@ export function MusicProvider({
       duration: currentTrack.duration,
       elapsedTime: notificationTimeBucket,
       speed: isPlaying ? 1 : 0,
-      state: isPlaying ? 'playing' : 'paused',
+      // Keep the media session in 'playing' state so Android keeps
+      // routing Bluetooth media buttons to this app even while paused.
+      state: 'playing',
       skipInterval: 15,
     }).catch((error) => {
       console.warn('[RADICAL NOTIFICATION] Could not update notification:', error);

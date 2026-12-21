@@ -15,12 +15,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
+import BottomNavigation from '../components/BottomNavigation';
 
 const formatDuration = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
   const remaining = Math.floor(seconds % 60);
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
+
+const HEADPHONES_ART = require('../../assets/images/headphones.png');
 
 export default function HomeScreen() {
   const {
@@ -42,7 +45,7 @@ export default function HomeScreen() {
   const recentSongs = useMemo(() => {
     return recentlyPlayed
       .map((id) => tracks.find((track) => track.id === id))
-      .filter((track) => track !== undefined)
+      .filter((track): track is NonNullable<typeof track> => track !== undefined)
       .slice(0, 4);
   }, [recentlyPlayed, tracks]);
 
@@ -59,7 +62,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
 
       <View style={styles.screen}>
@@ -68,6 +71,7 @@ export default function HomeScreen() {
             onPress={() => setMenuVisible(true)}
             style={styles.headerButton}
             hitSlop={10}
+            unstable_pressDelay={0}
           >
             <Ionicons name="menu" size={27} color="#FFFFFF" />
           </Pressable>
@@ -80,6 +84,7 @@ export default function HomeScreen() {
             onPress={() => router.push('/all-songs')}
             style={styles.headerButton}
             hitSlop={10}
+            unstable_pressDelay={0}
           >
             <Ionicons name="search-outline" size={25} color="#FFFFFF" />
           </Pressable>
@@ -88,6 +93,8 @@ export default function HomeScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
+          bounces={false}
+          overScrollMode="never"
         >
           <Pressable
             style={styles.hero}
@@ -95,11 +102,13 @@ export default function HomeScreen() {
               if (currentTrack) router.push('/now-playing');
               else router.push('/all-songs');
             }}
+            unstable_pressDelay={0}
           >
             <Image
-              source={require('../../assets/images/headphones.png')}
+              source={HEADPHONES_ART}
               style={styles.heroImage}
               resizeMode="contain"
+              fadeDuration={0}
             />
             {currentTrack && (
               <View style={styles.heroNowPlaying}>
@@ -127,6 +136,7 @@ export default function HomeScreen() {
                   styles.quickTile,
                   pressed && styles.pressed,
                 ]}
+                unstable_pressDelay={0}
               >
                 <Ionicons name={item.icon} size={29} color="#FF9900" />
                 <Text style={styles.quickTitle}>{item.title}</Text>
@@ -139,6 +149,7 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => router.push('/recently-played')}
               hitSlop={10}
+              unstable_pressDelay={0}
             >
               <Text style={styles.seeAll}>
                 See All <Text style={styles.orange}>›</Text>
@@ -160,7 +171,10 @@ export default function HomeScreen() {
             <View style={styles.emptyRecent}>
               <Ionicons name="musical-notes-outline" size={28} color="#FF9900" />
               <Text style={styles.emptyText}>Allow access to your device audio to start listening.</Text>
-              <Pressable onPress={requestMusicPermission}>
+              <Pressable
+                onPress={requestMusicPermission}
+                unstable_pressDelay={0}
+              >
                 <Text style={styles.scanText}>Allow Music Access</Text>
               </Pressable>
             </View>
@@ -173,6 +187,7 @@ export default function HomeScreen() {
                   void playTrack(song, tracks);
                   router.push('/now-playing');
                 }}
+                unstable_pressDelay={0}
               >
                 <View style={styles.songArtwork}>
                   <Ionicons name="musical-note" size={21} color="#FF9900" />
@@ -202,7 +217,10 @@ export default function HomeScreen() {
                   ? 'Play a song and it will appear here.'
                   : 'No music found in your device library yet.'}
               </Text>
-              <Pressable onPress={tracks.length > 0 ? () => router.push('/all-songs') : scanMusic}>
+              <Pressable
+                onPress={tracks.length > 0 ? () => router.push('/all-songs') : scanMusic}
+                unstable_pressDelay={0}
+              >
                 <Text style={styles.scanText}>
                   {tracks.length > 0 ? 'Browse Songs' : 'Scan Again'}
                 </Text>
@@ -215,27 +233,7 @@ export default function HomeScreen() {
 
         <MiniPlayer />
 
-        <View style={styles.bottomNavigation}>
-          <Pressable style={styles.navItem}>
-            <Ionicons name="home" size={21} color="#FF9900" />
-            <Text style={styles.navActive}>Home</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/playlists')}>
-            <Ionicons name="musical-notes-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Playlists</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/favourites')}>
-            <Ionicons name="heart-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Favourites</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/settings')}>
-            <Ionicons name="settings-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Settings</Text>
-          </Pressable>
-        </View>
+        <BottomNavigation activeTab="home" />
       </View>
 
       <Modal
@@ -244,11 +242,20 @@ export default function HomeScreen() {
         animationType="fade"
         onRequestClose={() => setMenuVisible(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setMenuVisible(false)}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setMenuVisible(false)}
+        >
           <Pressable style={styles.drawer} onPress={() => {}}>
             <View style={styles.drawerHeader}>
-              <Text style={styles.drawerTitle}>RADICAL <Text style={styles.orange}>PLAYER</Text></Text>
-              <Pressable onPress={() => setMenuVisible(false)} hitSlop={12}>
+              <Text style={styles.drawerTitle}>
+                RADICAL <Text style={styles.orange}>PLAYER</Text>
+              </Text>
+              <Pressable
+                onPress={() => setMenuVisible(false)}
+                hitSlop={12}
+                unstable_pressDelay={0}
+              >
                 <Ionicons name="close" size={25} color="#FFFFFF" />
               </Pressable>
             </View>
@@ -265,6 +272,7 @@ export default function HomeScreen() {
                 key={item.label}
                 style={styles.drawerItem}
                 onPress={() => openMenuRoute(item.route)}
+                unstable_pressDelay={0}
               >
                 <Ionicons name={item.icon} size={21} color="#FF9900" />
                 <Text style={styles.drawerItemText}>{item.label}</Text>
@@ -315,11 +323,6 @@ const styles = StyleSheet.create({
   emptyRecent: { alignItems: 'center', paddingVertical: 20, gap: 9 },
   emptyText: { color: '#999999', fontSize: 11, textAlign: 'center', lineHeight: 18 },
   scanText: { color: '#FF9900', fontSize: 12, fontWeight: '700' },
-
-  bottomNavigation: { height: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', borderTopWidth: 1, borderTopColor: '#222222', marginHorizontal: -16, backgroundColor: '#050505' },
-  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  navText: { color: '#888888', fontSize: 9 },
-  navActive: { color: '#FF9900', fontSize: 9, fontWeight: '800' },
   modalBackdrop: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.72)' },
   drawer: { width: '82%', maxWidth: 330, backgroundColor: '#101010', paddingTop: 60, paddingHorizontal: 20, borderRightWidth: 1, borderRightColor: '#292929' },
   drawerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 30 },
@@ -330,6 +333,3 @@ const styles = StyleSheet.create({
   drawerStats: { marginTop: 30, gap: 8 },
   drawerStat: { color: '#888888', fontSize: 11 },
 });
-
-
-

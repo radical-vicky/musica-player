@@ -13,24 +13,26 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
+const HEADPHONES_ART = require('../../assets/images/headphones.png');
+
 const PAGES = [
   {
     title: 'Enjoy Your',
     accent: 'Music',
     description: 'Play all the songs\nin your device with ease.',
-    image: require('../../assets/images/headphones.png'),
+    image: HEADPHONES_ART,
   },
   {
     title: 'Organize Your',
     accent: 'Music',
     description: 'Browse by artist, album,\nor folder.',
-    image: require('../../assets/images/boom.jpeg'),
+    image: HEADPHONES_ART,
   },
   {
     title: 'Play',
     accent: 'Anywhere',
     description: 'Control your music,\nwith a beautiful player.',
-    image: require('../../assets/images/headphones.png'),
+    image: HEADPHONES_ART,
   },
 ];
 
@@ -101,7 +103,7 @@ export default function OnboardingScreen() {
   const artworkHeight = Math.min(height * 0.53, 440);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
 
       <View style={styles.container}>
@@ -114,6 +116,7 @@ export default function OnboardingScreen() {
             onPress={goHome}
             hitSlop={12}
             style={styles.skipButton}
+            unstable_pressDelay={0}
           >
             <Text style={styles.skipText}>Skip</Text>
           </Pressable>
@@ -134,6 +137,7 @@ export default function OnboardingScreen() {
                 height: artworkHeight,
               }}
               resizeMode="contain"
+              fadeDuration={0}
             />
           </View>
 
@@ -158,6 +162,7 @@ export default function OnboardingScreen() {
                 key={index}
                 onPress={() => changePage(index)}
                 hitSlop={12}
+                unstable_pressDelay={0}
                 style={[
                   styles.dot,
                   page === index && styles.activeDot,
@@ -173,6 +178,7 @@ export default function OnboardingScreen() {
                 styles.getStartedButton,
                 pressed && styles.buttonPressed,
               ]}
+              unstable_pressDelay={0}
             >
               <Text style={styles.getStartedText}>Get Started</Text>
             </Pressable>

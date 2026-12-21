@@ -2,17 +2,19 @@
 import {
   Alert,
   Pressable,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Switch,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import { useMusic } from '../providers/MusicProvider';
+import BottomNavigation from '../components/BottomNavigation';
 
 const SETTINGS_KEY = 'radical-player-settings-v1';
 
@@ -65,11 +67,15 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
 
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12}>
+        <Pressable
+          onPress={() => goBack()}
+          hitSlop={12}
+          unstable_pressDelay={0}
+        >
           <Ionicons name="arrow-back" size={25} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.heading}>Settings</Text>
@@ -79,7 +85,11 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>MUSIC LIBRARY</Text>
 
-        <Pressable style={styles.settingRow} onPress={() => void scanMusic()}>
+        <Pressable
+          style={styles.settingRow}
+          onPress={() => void scanMusic()}
+          unstable_pressDelay={0}
+        >
           <View style={styles.settingIcon}>
             <Ionicons name="refresh" size={20} color="#FF9900" />
           </View>
@@ -99,6 +109,7 @@ export default function SettingsScreen() {
         <Pressable
           style={styles.settingRow}
           onPress={() => router.push('/equalizer')}
+          unstable_pressDelay={0}
         >
           <View style={styles.settingIcon}>
             <Ionicons name="options-outline" size={21} color="#FF9900" />
@@ -154,7 +165,11 @@ export default function SettingsScreen() {
           />
         </View>
 
-        <Pressable style={styles.settingRow} onPress={showAbout}>
+        <Pressable
+          style={styles.settingRow}
+          onPress={showAbout}
+          unstable_pressDelay={0}
+        >
           <View style={styles.settingIcon}>
             <Ionicons name="information-circle-outline" size={20} color="#FF9900" />
           </View>
@@ -170,6 +185,8 @@ export default function SettingsScreen() {
         <Text style={styles.footerTitle}>RADICAL PLAYER</Text>
         <Text style={styles.footerSubtitle}>Your music. Your space.</Text>
       </View>
+
+      <BottomNavigation activeTab="settings" />
     </SafeAreaView>
   );
 }

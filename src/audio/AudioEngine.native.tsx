@@ -89,7 +89,9 @@ export const AudioEngine = forwardRef<
   const sourceNodeRef = useRef<any>(null);
 
   // The getter returns the same context across component remounts.
-  const [audioContext] = useState(() => getSharedAudioContext());
+  const [audioContext, setAudioContext] = useState(
+    () => getSharedAudioContext()
+  );
 
   const [readySource, setReadySource] = useState<string | null>(null);
 
@@ -158,6 +160,32 @@ export const AudioEngine = forwardRef<
   }, []);
 
   /*
+   * Close the current AudioContext and drop the shared reference.
+   * The next getSharedAudioContext() call constructs a fresh context.
+   * This is the only reliable way to release native audio resources in
+   * react-native-audio-api; suspend() does not free native memory.
+   */
+  const closeAudioContext = useCallback(
+    (context: AudioContext) => {
+      if (String(context.state) === 'closed') {
+        if (sharedAudioContext === context) {
+          sharedAudioContext = null;
+        }
+        return;
+      }
+
+      void context.close().catch((error) => {
+        console.warn('[RADICAL ENGINE] Context close warning:', error);
+      });
+
+      if (sharedAudioContext === context) {
+        sharedAudioContext = null;
+      }
+    },
+    []
+  );
+
+  /*
    * Do not close the shared AudioContext during component cleanup.
    * A short deferred cleanup also protects React Strict Mode's
    * development-only effect teardown/remount cycle.
@@ -188,27 +216,10 @@ export const AudioEngine = forwardRef<
         }
 
         disposeGraph();
-
-        /*
-         * Close instead of suspend so native audio resources and
-         * buffers are actually freed. A fresh context is created on
-         * the next mount through getSharedAudioContext().
-         */
-        if (String(audioContext.state) !== 'closed') {
-          void audioContext.close().catch((error) => {
-            console.warn(
-              '[RADICAL ENGINE] Context close warning:',
-              error
-            );
-          });
-        }
-
-        if (sharedAudioContext === audioContext) {
-          sharedAudioContext = null;
-        }
+        closeAudioContext(audioContext);
       }, 250);
     };
-  }, [audioContext, disposeGraph]);
+  }, [audioContext, disposeGraph, closeAudioContext]);
 
   const handleLoad = useCallback(() => {
     if (!mountedRef.current) return;
@@ -286,13 +297,28 @@ export const AudioEngine = forwardRef<
 
     if (sourceChanged) {
       /*
-       * Release the previous graph and source node before loading the
-       * next source. Without this, native decoder and EQ nodes are only
-       * ever added and never freed.
+       * Release the previous graph, source node, and AudioContext before
+       * loading the next source. Without closing the context, native
+       * audio nodes, decoders, and buffers accumulate across track
+       * switches until the OS kills the process.
        */
       disposeGraph();
 
       setReadySource(null);
+
+      console.log(
+        '[RADICAL ENGINE] Closing audio context for source change. State:',
+        String(audioContext.state)
+      );
+
+      closeAudioContext(audioContext);
+
+      /*
+       * Build a fresh context for the next source. React will re-render
+       * with the new context and the <Audio> element will reattach to it.
+       */
+      const freshContext = getSharedAudioContext();
+      setAudioContext(freshContext);
 
       console.log('[RADICAL ENGINE] Loading new audio source:', source);
       return;
@@ -312,7 +338,7 @@ export const AudioEngine = forwardRef<
         );
       }
     }
-  }, [source, trackId, disposeGraph]);
+  }, [source, trackId, audioContext, disposeGraph, closeAudioContext]);
 
   useEffect(() => {
     if (!graphRef.current) return;

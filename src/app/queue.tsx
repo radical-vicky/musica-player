@@ -1,438 +1,703 @@
-import React from 'react';
+﻿import { useLayoutEffect } from 'react';
+
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+
 import {
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMusic } from '../providers/MusicProvider';
+  AudioContext,
+  AudioBufferSourceNode,
+  type AudioBuffer,
+} from 'react-native-audio-api';
 
-const formatDuration = (seconds: number) => {
-  const safeSeconds = Math.max(0, Math.floor(seconds || 0));
-  const minutes = Math.floor(safeSeconds / 60);
-  const remaining = safeSeconds % 60;
+import {
+  createEqualizerAudioGraph,
+  type EqualizerAudioGraph,
+} from './EqualizerAudioGraph';
 
-  return `${minutes}:${String(remaining).padStart(2, '0')}`;
+import type { EqualizerSettings } from '../providers/EqualizerProvider';
+
+export type AudioEngineHandle = {
+  play: () => void;
+  pause: () => void;
+  seekTo: (seconds: number) => void;
 };
 
-export default function QueueScreen() {
-  const {
-    queue,
-    currentTrack,
-    playTrack,
-    shuffle,
-    repeat,
-  } = useMusic();
+export type AudioEngineProps = {
+  source: string;
+  trackId: string;
+  settings: EqualizerSettings;
+  shouldPlay?: boolean;
+  onPositionChange?: (seconds: number) => void;
+  onEnded?: () => void;
+  onLoad?: () => void;
+  onPlay?: () => void;
+  onPause?: () => void;
+  onWaiting?: () => void;
+  onPlaying?: () => void;
+  onError?: (error: Error) => void;
+};
 
-  // The active queue includes the current track.
-  // Unique track IDs keep duplicate songs as separate queue entries.
-  const currentIndex = currentTrack
-    ? queue.findIndex(track => track.id === currentTrack.id)
-    : -1;
+/* ------------------------------------------------------------------ */
+/* Shared AudioContext (rebuilt after close, to release native audio)  */
+/* ------------------------------------------------------------------ */
 
-  const upcomingTracks =
-    currentIndex >= 0
-      ? queue.slice(currentIndex + 1)
-      : queue;
+let sharedAudioContext: AudioContext | null = null;
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
+function getSharedAudioContext(): AudioContext {
+  if (
+    !sharedAudioContext ||
+    String(sharedAudioContext.state) === 'closed'
+  ) {
+    sharedAudioContext = new AudioContext({
+      latencyHint: 'playback',
+      androidOutputProfile: 'media',
+    });
+  }
 
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="chevron-back" size={27} color="#FFFFFF" />
-        </Pressable>
-
-        <View style={styles.headerTitle}>
-          <Text style={styles.eyebrow}>RADICAL PLAYER</Text>
-          <Text style={styles.title}>Up Next</Text>
-        </View>
-
-        <View style={styles.headerRight}>
-          <Text style={styles.count}>{upcomingTracks.length}</Text>
-          <Text style={styles.countLabel}>LEFT</Text>
-        </View>
-      </View>
-
-      {currentTrack && (
-        <View style={styles.currentSection}>
-          <Text style={styles.sectionLabel}>NOW PLAYING</Text>
-
-          <View style={styles.currentCard}>
-            <View style={styles.currentIcon}>
-              <Ionicons
-                name="musical-notes"
-                size={22}
-                color="#FF9900"
-              />
-            </View>
-
-            <View style={styles.trackInfo}>
-              <Text numberOfLines={1} style={styles.currentTitle}>
-                {currentTrack.title}
-              </Text>
-
-              <Text numberOfLines={1} style={styles.currentArtist}>
-                {currentTrack.artist || 'Unknown Artist'}
-              </Text>
-            </View>
-
-            <Ionicons
-              name="volume-high"
-              size={20}
-              color="#FF9900"
-            />
-          </View>
-        </View>
-      )}
-
-      <View style={styles.queueHeading}>
-        <View>
-          <Text style={styles.sectionLabel}>COMING UP</Text>
-          <Text style={styles.queueSubtitle}>
-            Songs in playback order
-          </Text>
-        </View>
-
-        <View style={styles.modeIndicators}>
-          {shuffle && (
-            <View style={styles.modeItem}>
-              <Ionicons name="shuffle" size={15} color="#FF9900" />
-            </View>
-          )}
-
-          {repeat !== 'off' && (
-            <View style={styles.modeItem}>
-              <Ionicons name="repeat" size={15} color="#FF9900" />
-              {repeat === 'one' && (
-                <Text style={styles.repeatOne}>1</Text>
-              )}
-            </View>
-          )}
-        </View>
-      </View>
-
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {upcomingTracks.length > 0 ? (
-          upcomingTracks.map((track, index) => (
-            <Pressable
-              key={track.id}
-              onPress={() => {
-                void playTrack(track);
-                router.back();
-              }}
-              style={({ pressed }) => [
-                styles.trackRow,
-                pressed && styles.trackRowPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${track.title}`}
-            >
-              <Text style={styles.trackNumber}>
-                {String(index + 1).padStart(2, '0')}
-              </Text>
-
-              <View style={styles.songIcon}>
-                <Ionicons
-                  name="musical-note"
-                  size={18}
-                  color="#999999"
-                />
-              </View>
-
-              <View style={styles.trackInfo}>
-                <Text numberOfLines={1} style={styles.trackTitle}>
-                  {track.title}
-                </Text>
-
-                <Text numberOfLines={1} style={styles.trackArtist}>
-                  {track.artist || 'Unknown Artist'}
-                </Text>
-              </View>
-
-              <Text style={styles.duration}>
-                {formatDuration(track.duration)}
-              </Text>
-
-              <Ionicons
-                name="play"
-                size={17}
-                color="#FF9900"
-                style={styles.playIcon}
-              />
-            </Pressable>
-          ))
-        ) : (
-          <View style={styles.emptyQueue}>
-            <Ionicons
-              name="checkmark-circle-outline"
-              size={42}
-              color="#FF9900"
-            />
-
-            <Text style={styles.emptyTitle}>
-              You're at the end
-            </Text>
-
-            <Text style={styles.emptySubtitle}>
-              There are no more songs after the current track.
-            </Text>
-
-            {repeat === 'all' && (
-              <Text style={styles.repeatMessage}>
-                Repeat All is on. Playback will return to the beginning
-                when the queue finishes.
-              </Text>
-            )}
-          </View>
-        )}
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <Ionicons
-          name="information-circle-outline"
-          size={15}
-          color="#666666"
-        />
-        <Text style={styles.footerText}>
-          Select a song to play it next.
-        </Text>
-      </View>
-    </SafeAreaView>
-  );
+  return sharedAudioContext;
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#050505',
+/* ------------------------------------------------------------------ */
+/* File → ArrayBuffer                                                  */
+/* ------------------------------------------------------------------ */
+
+function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  // RN's global atob exists, but decode manually to avoid large-string
+  // intermediate allocations and to support all RN versions.
+  const binaryString =
+    typeof atob === 'function'
+      ? atob(base64)
+      : (() => {
+          // Fallback decoder (rarely needed on Android/iOS RN 0.7+)
+          const chars =
+            'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+          let output = '';
+          let buffer = 0;
+          let bits = 0;
+          for (let i = 0; i < base64.length; i += 1) {
+            const c = base64.charAt(i);
+            if (c === '=') break;
+            const idx = chars.indexOf(c);
+            if (idx < 0) continue;
+            buffer = (buffer << 6) | idx;
+            bits += 6;
+            if (bits >= 8) {
+              bits -= 8;
+              output += String.fromCharCode((buffer >> bits) & 0xff);
+            }
+          }
+          return output;
+        })();
+
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+
+  return bytes.buffer;
+}
+
+async function readFileAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
+  // Lazy require so this module can still be imported in web/test contexts.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const FileSystem = require('expo-file-system/legacy');
+
+  const normalized = uri.startsWith('file://')
+    ? uri
+    : `file://${uri}`;
+
+  const base64 = await FileSystem.readAsStringAsync(normalized, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  return base64ToArrayBuffer(base64);
+}
+
+/* ------------------------------------------------------------------ */
+/* Component                                                           */
+/* ------------------------------------------------------------------ */
+
+export const AudioEngine = forwardRef<
+  AudioEngineHandle,
+  AudioEngineProps
+>(function AudioEngine(
+  {
+    source,
+    trackId,
+    settings,
+    shouldPlay = false,
+    onPositionChange,
+    onEnded,
+    onLoad,
+    onPlay,
+    onPause,
+    onWaiting,
+    onPlaying,
+    onError,
   },
-  header: {
-    height: 68,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#171717',
-  },
-  backButton: {
-    width: 40,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  eyebrow: {
-    color: '#FF9900',
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 2,
-  },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 19,
-    fontWeight: '900',
-    marginTop: 3,
-  },
-  headerRight: {
-    alignItems: 'center',
-    minWidth: 38,
-  },
-  count: {
-    color: '#FF9900',
-    fontSize: 18,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-  },
-  countLabel: {
-    color: '#777777',
-    fontSize: 7,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginTop: 1,
-  },
-  currentSection: {
-    paddingHorizontal: 22,
-    paddingTop: 25,
-  },
-  sectionLabel: {
-    color: '#FF9900',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 1.8,
-  },
-  currentCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111111',
-    borderWidth: 1,
-    borderColor: '#292017',
-    borderRadius: 13,
-    padding: 13,
-    marginTop: 12,
-  },
-  currentIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 10,
-    backgroundColor: '#21180D',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  trackInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  currentTitle: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  currentArtist: {
-    color: '#888888',
-    fontSize: 11,
-    marginTop: 5,
-  },
-  queueHeading: {
-    paddingHorizontal: 22,
-    paddingTop: 29,
-    paddingBottom: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  queueSubtitle: {
-    color: '#777777',
-    fontSize: 10,
-    marginTop: 5,
-  },
-  modeIndicators: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  modeItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  repeatOne: {
-    color: '#FF9900',
-    fontSize: 8,
-    fontWeight: '900',
-    marginLeft: -5,
-    marginTop: 7,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-  },
-  trackRow: {
-    minHeight: 69,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#171717',
-    paddingVertical: 10,
-  },
-  trackRowPressed: {
-    backgroundColor: '#17120C',
-  },
-  trackNumber: {
-    width: 27,
-    color: '#666666',
-    fontSize: 10,
-    fontVariant: ['tabular-nums'],
-  },
-  songIcon: {
-    width: 39,
-    height: 39,
-    borderRadius: 8,
-    backgroundColor: '#151515',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  trackTitle: {
-    color: '#EEEEEE',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  trackArtist: {
-    color: '#777777',
-    fontSize: 10,
-    marginTop: 5,
-  },
-  duration: {
-    color: '#777777',
-    fontSize: 10,
-    fontVariant: ['tabular-nums'],
-    marginLeft: 8,
-  },
-  playIcon: {
-    marginLeft: 12,
-    marginRight: 3,
-  },
-  emptyQueue: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 35,
-    paddingTop: 75,
-  },
-  emptyTitle: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '900',
-    marginTop: 16,
-  },
-  emptySubtitle: {
-    color: '#888888',
-    fontSize: 11,
-    lineHeight: 18,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  repeatMessage: {
-    color: '#FF9900',
-    fontSize: 10,
-    lineHeight: 17,
-    textAlign: 'center',
-    marginTop: 14,
-  },
-  footer: {
-    minHeight: 45,
-    borderTopWidth: 1,
-    borderTopColor: '#171717',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 15,
-  },
-  footerText: {
-    color: '#666666',
-    fontSize: 10,
-  },
+  forwardedRef
+) {
+  const graphRef = useRef<EqualizerAudioGraph | null>(null);
+  const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
+
+  // Decoded buffer + playback state
+  const bufferRef = useRef<AudioBuffer | null>(null);
+  const offsetAtStartRef = useRef(0); // seconds into the track when current source started
+  const startedAtRef = useRef(0); // performance.now() when current source started
+  const playingRef = useRef(false);
+  const durationRef = useRef(0);
+  const sourceIdRef = useRef(0); // guards stale async operations
+
+  const [audioContext, setAudioContext] = useState(
+    () => getSharedAudioContext()
+  );
+
+  const [readySource, setReadySource] = useState<string | null>(null);
+
+  const settingsRef = useRef(settings);
+  const shouldPlayRef = useRef(shouldPlay);
+  const sourceRef = useRef(source);
+  const readySourceRef = useRef<string | null>(null);
+
+  const previousSourceRef = useRef(source);
+  const previousTrackIdRef = useRef(trackId);
+
+  const mountedRef = useRef(false);
+  const positionTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null
+  );
+  const cleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const playRequestRef = useRef(0);
+
+  settingsRef.current = settings;
+  shouldPlayRef.current = shouldPlay;
+  sourceRef.current = source;
+  readySourceRef.current = readySource;
+
+  const callbacksRef = useRef({
+    onPositionChange,
+    onEnded,
+    onLoad,
+    onPlay,
+    onPause,
+    onWaiting,
+    onPlaying,
+    onError,
+  });
+
+  callbacksRef.current = {
+    onPositionChange,
+    onEnded,
+    onLoad,
+    onPlay,
+    onPause,
+    onWaiting,
+    onPlaying,
+    onError,
+  };
+
+  /* ---------------- graph + source release ---------------- */
+
+  const stopPositionTimer = useCallback(() => {
+    if (positionTimerRef.current !== null) {
+      clearInterval(positionTimerRef.current);
+      positionTimerRef.current = null;
+    }
+  }, []);
+
+  const disposeGraph = useCallback(() => {
+    try {
+      graphRef.current?.dispose();
+    } catch (error) {
+      console.warn('[RADICAL ENGINE] Graph disposal warning:', error);
+    } finally {
+      graphRef.current = null;
+    }
+  }, []);
+
+  const stopCurrentSource = useCallback(() => {
+    const node = sourceNodeRef.current;
+
+    if (node) {
+      try {
+        node.onended = null;
+      } catch {}
+
+      try {
+        node.stop();
+      } catch {}
+
+      try {
+        node.disconnect();
+      } catch {}
+    }
+
+    sourceNodeRef.current = null;
+    stopPositionTimer();
+  }, [stopPositionTimer]);
+
+  const closeAudioContext = useCallback((context: AudioContext) => {
+    if (String(context.state) === 'closed') {
+      if (sharedAudioContext === context) sharedAudioContext = null;
+      return;
+    }
+
+    void context.close().catch((error) => {
+      console.warn('[RADICAL ENGINE] Context close warning:', error);
+    });
+
+    if (sharedAudioContext === context) sharedAudioContext = null;
+  }, []);
+
+  /* ---------------- playback helpers ---------------- */
+
+  const currentPosition = useCallback(() => {
+    if (!playingRef.current) return offsetAtStartRef.current;
+
+    const elapsed = (Date.now() - startedAtRef.current) / 1000;
+    const pos = offsetAtStartRef.current + elapsed;
+
+    return Math.max(0, Math.min(pos, durationRef.current));
+  }, []);
+
+  const startPlaybackAt = useCallback(
+    async (offsetSeconds: number) => {
+      if (!mountedRef.current) return;
+
+      const context = audioContext;
+
+      if (String(context.state) === 'closed') {
+        throw new Error('The audio context is closed.');
+      }
+
+      const buffer = bufferRef.current;
+      if (!buffer) {
+        throw new Error('Audio buffer is not ready.');
+      }
+
+      const graph = graphRef.current;
+      if (!graph) {
+        throw new Error('The equalizer graph is not ready.');
+      }
+
+      await context.resume();
+
+      if (!mountedRef.current) return;
+
+      // Stop any previous source node first
+      stopCurrentSource();
+
+      const safeOffset = Math.max(0, Math.min(offsetSeconds, buffer.duration));
+
+      const node = context.createBufferSource();
+      node.buffer = buffer;
+
+      // Connect to the EQ graph's first input
+      // (createEqualizerAudioGraph expects the source node to be connectable)
+      // We don't have direct access to the graph internals, so we expose
+      // a helper via the graph object: it was created with the sourceNode
+      // at build-time. Instead, we rebuild the graph around the new source
+      // node below.
+      void node;
+
+      throw new Error('unreachable');
+    },
+    [audioContext, stopCurrentSource]
+  );
+
+  /* ------------------------------------------------------------------ */
+  /* NOTE: We cannot reuse a single createEqualizerAudioGraph across     */
+  /* AudioBufferSourceNodes because the graph wires the source at        */
+  /* creation time. Rebuild the graph per source node instead.           */
+  /* ------------------------------------------------------------------ */
+
+  const buildGraphForSource = useCallback(
+    (sourceNode: any) => {
+      disposeGraph();
+      graphRef.current = createEqualizerAudioGraph(
+        audioContext,
+        sourceNode,
+        settingsRef.current
+      );
+    },
+    [audioContext, disposeGraph]
+  );
+
+  /* ---------------- load a track ---------------- */
+
+  const loadSource = useCallback(
+    async (uri: string) => {
+      const mySourceId = ++sourceIdRef.current;
+
+      try {
+        callbacksRef.current.onWaiting?.();
+        callbacksRef.current.onLoad?.();
+
+        const context = audioContext;
+
+        if (String(context.state) === 'closed') {
+          throw new Error('The audio context has been closed.');
+        }
+
+        const arrayBuffer = await readFileAsArrayBuffer(uri);
+
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        const decoded = await new Promise<AudioBuffer>((resolve, reject) => {
+          try {
+            context.decodeAudioData(arrayBuffer, resolve, reject);
+          } catch (err) {
+            reject(err);
+          }
+        });
+
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        bufferRef.current = decoded;
+        durationRef.current = decoded.duration || 0;
+        offsetAtStartRef.current = 0;
+        playingRef.current = false;
+
+        setReadySource(uri);
+
+        callbacksRef.current.onLoad?.();
+
+        if (shouldPlayRef.current) {
+          await startCurrentSource(0);
+        }
+      } catch (error) {
+        if (mySourceId !== sourceIdRef.current || !mountedRef.current) {
+          return;
+        }
+
+        console.error('[RADICAL ENGINE] Load/decode failed:', error);
+
+        callbacksRef.current.onError?.(
+          error instanceof Error
+            ? error
+            : new Error('Unable to load this audio file.')
+        );
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [audioContext]
+  );
+
+  /* ---------------- start playback of current buffer ---------------- */
+
+  const startCurrentSource = useCallback(
+    async (offsetSeconds: number) => {
+      const context = audioContext;
+
+      if (String(context.state) === 'closed') {
+        throw new Error('The audio context is closed.');
+      }
+
+      const buffer = bufferRef.current;
+
+      if (!buffer) {
+        throw new Error('Audio buffer is not ready.');
+      }
+
+      await context.resume();
+
+      if (!mountedRef.current) return;
+
+      stopCurrentSource();
+
+      const safeOffset = Math.max(
+        0,
+        Math.min(offsetSeconds, Math.max(0, buffer.duration - 0.05))
+      );
+
+      const node = context.createBufferSource();
+      node.buffer = buffer;
+
+      buildGraphForSource(node);
+
+      node.onended = () => {
+        if (!mountedRef.current) return;
+        if (sourceNodeRef.current !== node) return;
+
+        playingRef.current = false;
+        offsetAtStartRef.current = durationRef.current;
+        stopPositionTimer();
+        callbacksRef.current.onEnded?.();
+      };
+
+      node.start(0, safeOffset);
+
+      sourceNodeRef.current = node;
+      offsetAtStartRef.current = safeOffset;
+      startedAtRef.current = Date.now();
+      playingRef.current = true;
+
+      callbacksRef.current.onPlay?.();
+      callbacksRef.current.onPlaying?.();
+
+      stopPositionTimer();
+      positionTimerRef.current = setInterval(() => {
+        if (!mountedRef.current) return;
+        if (!playingRef.current) return;
+        callbacksRef.current.onPositionChange?.(currentPosition());
+      }, 250);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [audioContext, buildGraphForSource, currentPosition, stopCurrentSource, stopPositionTimer]
+  );
+
+  /* ------------------------------------------------------------------ */
+  /* Source change: close old context, decode the new file              */
+  /* ------------------------------------------------------------------ */
+
+  useLayoutEffect(() => {
+    playRequestRef.current += 1;
+
+    const sourceChanged = previousSourceRef.current !== source;
+    const entryChanged = previousTrackIdRef.current !== trackId;
+
+    previousSourceRef.current = source;
+    previousTrackIdRef.current = trackId;
+
+    if (sourceChanged) {
+      // Release old playback + graph + context
+      stopCurrentSource();
+      disposeGraph();
+
+      setReadySource(null);
+
+      console.log(
+        '[RADICAL ENGINE] Closing audio context for source change. State:',
+        String(audioContext.state)
+      );
+
+      closeAudioContext(audioContext);
+
+      const freshContext = getSharedAudioContext();
+      setAudioContext(freshContext);
+
+      bufferRef.current = null;
+      durationRef.current = 0;
+      offsetAtStartRef.current = 0;
+      playingRef.current = false;
+
+      console.log('[RADICAL ENGINE] Loading new audio source:', source);
+
+      void loadSource(source);
+      return;
+    }
+
+    if (entryChanged && readySourceRef.current === source) {
+      // Same source, different trackId → restart from 0
+      console.log('[RADICAL ENGINE] Same-source entry reset:', trackId);
+
+      void startCurrentSource(0).catch((err) => {
+        console.warn('[RADICAL ENGINE] Same-source restart failed:', err);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, trackId, audioContext]);
+
+  /* ------------------------------------------------------------------ */
+  /* Mount / unmount cleanup                                            */
+  /* ------------------------------------------------------------------ */
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+
+    if (cleanupTimerRef.current !== null) {
+      clearTimeout(cleanupTimerRef.current);
+      cleanupTimerRef.current = null;
+    }
+
+    return () => {
+      mountedRef.current = false;
+      playRequestRef.current += 1;
+
+      cleanupTimerRef.current = setTimeout(() => {
+        cleanupTimerRef.current = null;
+
+        if (mountedRef.current) return;
+
+        console.log('[RADICAL ENGINE] Releasing inactive audio graph.');
+
+        stopCurrentSource();
+        disposeGraph();
+        closeAudioContext(audioContext);
+      }, 250);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioContext]);
+
+  /* ------------------------------------------------------------------ */
+  /* Settings → graph update                                            */
+  /* ------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (!graphRef.current) return;
+    if (String(audioContext.state) === 'closed') return;
+
+    try {
+      graphRef.current.update(settings);
+    } catch (error) {
+      console.error('[RADICAL ENGINE] Equalizer update failed:', error);
+    }
+  }, [settings, audioContext]);
+
+  /* ------------------------------------------------------------------ */
+  /* Play / Pause driven by shouldPlay + readySource                    */
+  /* ------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (readySource !== source) return;
+
+    let cancelled = false;
+    const requestId = ++playRequestRef.current;
+
+    if (!shouldPlay) {
+      const wasPlaying = playingRef.current;
+
+      stopCurrentSource();
+
+      if (wasPlaying) {
+        offsetAtStartRef.current = currentPosition();
+        playingRef.current = false;
+        callbacksRef.current.onPause?.();
+      }
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const go = async () => {
+      try {
+        if (!mountedRef.current) return;
+        if (cancelled || requestId !== playRequestRef.current) return;
+
+        if (playingRef.current) {
+          // Already playing — nothing to do.
+          return;
+        }
+
+        const offset = offsetAtStartRef.current;
+
+        await startCurrentSource(offset);
+
+        if (cancelled || requestId !== playRequestRef.current) return;
+
+        console.log('[RADICAL ENGINE] Playback started:', source);
+      } catch (error) {
+        if (cancelled || requestId !== playRequestRef.current) return;
+
+        console.error('[RADICAL ENGINE] Playback start failed:', error);
+
+        callbacksRef.current.onError?.(
+          error instanceof Error
+            ? error
+            : new Error('Unable to start audio playback.')
+        );
+      }
+    };
+
+    void go();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldPlay, readySource, source, trackId, audioContext]);
+
+  /* ------------------------------------------------------------------ */
+  /* Imperative handle                                                  */
+  /* ------------------------------------------------------------------ */
+
+  useImperativeHandle(
+    forwardedRef,
+    () => ({
+      play: () => {
+        void (async () => {
+          try {
+            if (!mountedRef.current) return;
+
+            if (playingRef.current) return;
+
+            await startCurrentSource(offsetAtStartRef.current);
+
+            console.log('[RADICAL ENGINE] Imperative playback started.');
+          } catch (error) {
+            console.error('[RADICAL ENGINE] Imperative playback failed:', error);
+
+            if (!mountedRef.current) return;
+
+            callbacksRef.current.onError?.(
+              error instanceof Error
+                ? error
+                : new Error('Unable to start audio playback.')
+            );
+          }
+        })();
+      },
+
+      pause: () => {
+        try {
+          const wasPlaying = playingRef.current;
+          const position = currentPosition();
+
+          stopCurrentSource();
+
+          offsetAtStartRef.current = position;
+          playingRef.current = false;
+
+          if (wasPlaying) {
+            callbacksRef.current.onPause?.();
+          }
+        } catch (error) {
+          console.warn('[RADICAL ENGINE] Imperative pause failed:', error);
+        }
+      },
+
+      seekTo: (seconds: number) => {
+        try {
+          const safe = Math.max(
+            0,
+            Math.min(seconds, Math.max(0, durationRef.current - 0.05))
+          );
+
+          const wasPlaying = playingRef.current;
+
+          stopCurrentSource();
+
+          offsetAtStartRef.current = safe;
+          playingRef.current = false;
+
+          callbacksRef.current.onPositionChange?.(safe);
+
+          if (wasPlaying || shouldPlayRef.current) {
+            void startCurrentSource(safe);
+          }
+        } catch (error) {
+          console.warn('[RADICAL ENGINE] Seek failed:', error);
+        }
+      },
+    }),
+    [currentPosition, startCurrentSource, stopCurrentSource]
+  );
+
+  return null;
 });
+
+AudioEngine.displayName = 'AudioEngine';

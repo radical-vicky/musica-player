@@ -10,13 +10,22 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 
+const SPLASH_DURATION_MS = 2500;
+
+const HEADPHONES_ART = require('../../assets/images/headphones.png');
+
 export default function SplashScreen() {
   const { height } = useWindowDimensions();
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      router.replace('/onboarding');
-    }, 5000);
+      try {
+        router.replace('/onboarding');
+      } catch {
+        // Router may not be ready during the very first mount.
+        // The next frame will retry via Expo Router's own lifecycle.
+      }
+    }, SPLASH_DURATION_MS);
 
     return () => clearTimeout(timer);
   }, []);
@@ -25,16 +34,12 @@ export default function SplashScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
 
-      <View
-        style={[
-          styles.artworkContainer,
-          { height: height * 0.57 },
-        ]}
-      >
+      <View style={[styles.artworkContainer, { height: height * 0.57 }]}>
         <Image
-          source={require('../../assets/images/headphones.png')}
+          source={HEADPHONES_ART}
           style={styles.artwork}
           resizeMode="contain"
+          fadeDuration={0}
         />
       </View>
 
@@ -44,16 +49,11 @@ export default function SplashScreen() {
           <Text style={styles.brandOrange}>Player</Text>
         </Text>
 
-        <Text style={styles.tagline}>
-          Your Music. Anytime. Anywhere.
-        </Text>
+        <Text style={styles.tagline}>Your Music. Anytime. Anywhere.</Text>
       </View>
 
       <View style={styles.loadingContainer}>
-        <ActivityIndicator
-          size="large"
-          color="#FF9900"
-        />
+        <ActivityIndicator size="large" color="#FF9900" />
       </View>
     </View>
   );
@@ -114,4 +114,3 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
-

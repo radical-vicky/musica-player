@@ -1,8 +1,7 @@
-import React from 'react';
+﻿import React, { useCallback } from 'react';
 import {
   Image,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -10,9 +9,12 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
+import BottomNavigation from '../components/BottomNavigation';
 import { useMusic } from '../providers/MusicProvider';
 
 const formatTime = (seconds: number) => {
@@ -22,6 +24,8 @@ const formatTime = (seconds: number) => {
 
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
+
+const HEADPHONES_ART = require('../../assets/images/headphones.png');
 
 export default function NowPlayingScreen() {
   const { width, height } = useWindowDimensions();
@@ -43,6 +47,22 @@ export default function NowPlayingScreen() {
     toggleFavorite,
   } = useMusic();
 
+  const handleBack = useCallback(() => {
+    goBack('/home');
+  }, []);
+
+  const handleOpenQueue = useCallback(() => {
+    router.push('/queue');
+  }, []);
+
+  const handleOpenEqualizer = useCallback(() => {
+    router.push('/equalizer');
+  }, []);
+
+  const handleBrowse = useCallback(() => {
+    router.push('/all-songs');
+  }, []);
+
   const artworkSize = Math.min(
     Math.max(width - 56, 220),
     Math.max(height * 0.42, 220),
@@ -51,14 +71,15 @@ export default function NowPlayingScreen() {
 
   if (!currentTrack) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <StatusBar barStyle="light-content" />
 
         <View style={styles.empty}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleBack}
             style={styles.backButton}
             hitSlop={12}
+            unstable_pressDelay={0}
           >
             <Ionicons name="arrow-back" size={25} color="#FFFFFF" />
           </Pressable>
@@ -72,12 +93,15 @@ export default function NowPlayingScreen() {
           </Text>
 
           <Pressable
-            onPress={() => router.push('/all-songs')}
+            onPress={handleBrowse}
             style={styles.browseButton}
+            unstable_pressDelay={0}
           >
             <Text style={styles.browseText}>Browse Music</Text>
           </Pressable>
         </View>
+
+        <BottomNavigation activeTab="songs" />
       </SafeAreaView>
     );
   }
@@ -86,7 +110,7 @@ export default function NowPlayingScreen() {
   const progressDuration = duration > 0 ? duration : currentTrack.duration;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
 
       <ScrollView
@@ -94,40 +118,45 @@ export default function NowPlayingScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         bounces={false}
+        overScrollMode="never"
+        keyboardShouldPersistTaps="always"
       >
         <View style={styles.header}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleBack}
             hitSlop={12}
             style={styles.headerButton}
+            unstable_pressDelay={0}
           >
             <Ionicons name="chevron-down" size={28} color="#FFFFFF" />
           </Pressable>
 
-          <View style={styles.headerCenter}>
+          <View style={styles.headerCenter} pointerEvents="none">
             <Text style={styles.headerEyebrow}>NOW PLAYING</Text>
             <Text style={styles.headerLabel}>RADICAL PLAYER</Text>
           </View>
 
           <View style={styles.headerActions}>
             <Pressable
-              onPress={() => router.push('/queue')}
+              onPress={handleOpenQueue}
               hitSlop={12}
               style={styles.headerButton}
               accessibilityRole="button"
               accessibilityLabel="Open Up Next queue"
+              unstable_pressDelay={0}
             >
-              <Ionicons name="list-outline" size={24} color="#FFFFFF" />
+              <Ionicons name="albums-outline" size={23} color="#FFFFFF" />
             </Pressable>
 
             <Pressable
-              onPress={() => router.push('/equalizer')}
+              onPress={handleOpenEqualizer}
               hitSlop={12}
-              style={styles.headerButton}
+              style={[styles.headerButton, styles.eqButton]}
               accessibilityRole="button"
               accessibilityLabel="Open equalizer"
+              unstable_pressDelay={0}
             >
-              <Ionicons name="options-outline" size={25} color="#FF9900" />
+              <Ionicons name="options-outline" size={24} color="#FF9900" />
             </Pressable>
           </View>
         </View>
@@ -143,9 +172,10 @@ export default function NowPlayingScreen() {
             ]}
           >
             <Image
-              source={require('../../assets/images/headphones.png')}
+              source={HEADPHONES_ART}
               style={styles.artworkImage}
               resizeMode="contain"
+              fadeDuration={0}
             />
           </View>
         </View>
@@ -169,6 +199,7 @@ export default function NowPlayingScreen() {
             accessibilityLabel={
               favorite ? 'Remove from favourites' : 'Add to favourites'
             }
+            unstable_pressDelay={0}
           >
             <Ionicons
               name={favorite ? 'heart' : 'heart-outline'}
@@ -203,6 +234,7 @@ export default function NowPlayingScreen() {
             style={styles.sideControl}
             accessibilityRole="button"
             accessibilityLabel="Toggle shuffle"
+            unstable_pressDelay={0}
           >
             <Ionicons
               name="shuffle"
@@ -217,6 +249,7 @@ export default function NowPlayingScreen() {
             style={styles.skipControl}
             accessibilityRole="button"
             accessibilityLabel="Previous track"
+            unstable_pressDelay={0}
           >
             <Ionicons name="play-skip-back" size={29} color="#FFFFFF" />
           </Pressable>
@@ -226,6 +259,7 @@ export default function NowPlayingScreen() {
             style={styles.playButton}
             accessibilityRole="button"
             accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+            unstable_pressDelay={0}
           >
             <Ionicons
               name={isPlaying ? 'pause' : 'play'}
@@ -240,6 +274,7 @@ export default function NowPlayingScreen() {
             style={styles.skipControl}
             accessibilityRole="button"
             accessibilityLabel="Next track"
+            unstable_pressDelay={0}
           >
             <Ionicons name="play-skip-forward" size={29} color="#FFFFFF" />
           </Pressable>
@@ -250,6 +285,7 @@ export default function NowPlayingScreen() {
             style={styles.sideControl}
             accessibilityRole="button"
             accessibilityLabel={`Repeat ${repeat}`}
+            unstable_pressDelay={0}
           >
             <Ionicons
               name="repeat"
@@ -270,6 +306,8 @@ export default function NowPlayingScreen() {
           <Text style={styles.bottomInfoText}>Playing from your device</Text>
         </View>
       </ScrollView>
+
+      <BottomNavigation activeTab="songs" />
     </SafeAreaView>
   );
 }
@@ -296,13 +334,16 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
   },
   headerButton: {
     width: 38,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  eqButton: {
+    marginLeft: 4,
   },
   headerCenter: {
     alignItems: 'center',
@@ -464,4 +505,3 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
 });
-

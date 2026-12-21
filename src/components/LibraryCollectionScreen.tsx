@@ -11,8 +11,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import { MusicTrack, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from './MiniPlayer';
+import BottomNavigation from './BottomNavigation';
 
 type CollectionType = 'artists' | 'albums' | 'folders' | 'favourites';
 
@@ -157,7 +159,7 @@ export default function LibraryCollectionScreen({ type }: Props) {
             if (selectedCollection !== null) {
               setSelectedCollection(null);
             } else {
-              router.back();
+              goBack('/home');
             }
           }}
           hitSlop={12}
@@ -239,6 +241,7 @@ export default function LibraryCollectionScreen({ type }: Props) {
       </View>
 
       <MiniPlayer />
+      <BottomNavigation activeTab="favourites" />
     </SafeAreaView>
   );
 }
@@ -316,3 +319,4 @@ const styles = StyleSheet.create({
   },
   actionText: { color: '#080808', fontWeight: '900', fontSize: 12 },
 });
+

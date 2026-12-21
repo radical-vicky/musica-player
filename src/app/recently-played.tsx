@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMusic, type MusicTrack } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
@@ -91,7 +92,7 @@ export default function RecentlyPlayedScreen() {
       <StatusBar barStyle="light-content" />
 
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backButton}>
+        <Pressable onPress={() => goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
         </Pressable>
 
@@ -261,5 +262,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+
 
 

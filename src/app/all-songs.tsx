@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,8 +13,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { goBack } from '../utils/navigation';
 import { MusicTrack, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
+import BottomNavigation from '../components/BottomNavigation';
 
 type SortOption =
   | 'recent'
@@ -42,6 +44,8 @@ const formatDuration = (seconds: number) => {
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
 
+const ROW_HEIGHT = 67;
+
 export default function AllSongsScreen() {
   const {
     tracks,
@@ -62,23 +66,6 @@ export default function AllSongsScreen() {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [filterBy, setFilterBy] = useState<FilterOption>('all');
-  const [isUpdating, setIsUpdating] = useState(false);
-  const hasMountedRef = useRef(false);
-
-  useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-
-    setIsUpdating(true);
-
-    const timer = setTimeout(() => {
-      setIsUpdating(false);
-    }, 180);
-
-    return () => clearTimeout(timer);
-  }, [sortBy, filterBy, search, favorites]);
 
   const filteredSongs = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -141,76 +128,106 @@ export default function AllSongsScreen() {
     return result;
   }, [tracks, search, favorites, filterBy, sortBy]);
 
-  const renderSong = ({ item, index }: { item: MusicTrack; index: number }) => {
-    const active = currentTrack?.id === item.id;
-    const favorite = favorites.includes(item.id);
+  const renderSong = useCallback(
+    ({ item, index }: { item: MusicTrack; index: number }) => {
+      const active = currentTrack?.id === item.id;
+      const favorite = favorites.includes(item.id);
 
-    return (
-      <Pressable
-        style={styles.songRow}
-        onPress={() => {
-          void playTrack(item, filteredSongs);
-          router.push('/now-playing');
-        }}
-      >
-        <View style={styles.artwork}>
-          <Ionicons
-            name="musical-note"
-            size={23}
-            color={active ? '#FF9900' : index % 2 === 0 ? '#FF9900' : '#C5C5C5'}
-          />
-        </View>
-
-        <View style={styles.songInfo}>
-          <Text numberOfLines={1} style={[styles.songTitle, active && styles.activeTitle]}>
-            {item.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.songSubtitle}>
-            {item.artist || 'Unknown Artist'} · {formatDuration(item.duration)}
-          </Text>
-        </View>
-
+      return (
         <Pressable
-          hitSlop={10}
-          onPress={() => toggleFavorite(item.id)}
-          style={styles.actionButton}
-          accessibilityRole="button"
-          accessibilityLabel={favorite ? 'Remove from favourites' : 'Add to favourites'}
-        >
-          <Ionicons
-            name={favorite ? 'heart' : 'heart-outline'}
-            size={19}
-            color={favorite ? '#FF9900' : '#888888'}
-          />
-        </Pressable>
-
-        <Pressable
-          hitSlop={10}
+          style={styles.songRow}
           onPress={() => {
-            if (active) togglePlayback();
-            else void playTrack(item, filteredSongs);
+            void playTrack(item, filteredSongs);
+            router.push('/now-playing');
           }}
-          style={styles.actionButton}
-          accessibilityRole="button"
-          accessibilityLabel={active && isPlaying ? 'Pause song' : 'Play song'}
+          unstable_pressDelay={0}
         >
-          <Ionicons
-            name={active && isPlaying ? 'pause' : 'play'}
-            size={22}
-            color="#FFFFFF"
-          />
+          <View style={styles.artwork}>
+            <Ionicons
+              name="musical-note"
+              size={23}
+              color={active ? '#FF9900' : index % 2 === 0 ? '#FF9900' : '#C5C5C5'}
+            />
+          </View>
+
+          <View style={styles.songInfo}>
+            <Text numberOfLines={1} style={[styles.songTitle, active && styles.activeTitle]}>
+              {item.title}
+            </Text>
+            <Text numberOfLines={1} style={styles.songSubtitle}>
+              {item.artist || 'Unknown Artist'} · {formatDuration(item.duration)}
+            </Text>
+          </View>
+
+          <Pressable
+            hitSlop={10}
+            onPress={() => toggleFavorite(item.id)}
+            style={styles.actionButton}
+            accessibilityRole="button"
+            accessibilityLabel={favorite ? 'Remove from favourites' : 'Add to favourites'}
+            unstable_pressDelay={0}
+          >
+            <Ionicons
+              name={favorite ? 'heart' : 'heart-outline'}
+              size={19}
+              color={favorite ? '#FF9900' : '#888888'}
+            />
+          </Pressable>
+
+          <Pressable
+            hitSlop={10}
+            onPress={() => {
+              if (active) togglePlayback();
+              else void playTrack(item, filteredSongs);
+            }}
+            style={styles.actionButton}
+            accessibilityRole="button"
+            accessibilityLabel={active && isPlaying ? 'Pause song' : 'Play song'}
+            unstable_pressDelay={0}
+          >
+            <Ionicons
+              name={active && isPlaying ? 'pause' : 'play'}
+              size={22}
+              color="#FFFFFF"
+            />
+          </Pressable>
         </Pressable>
-      </Pressable>
-    );
-  };
+      );
+    },
+    [
+      currentTrack?.id,
+      isPlaying,
+      favorites,
+      playTrack,
+      togglePlayback,
+      toggleFavorite,
+      filteredSongs,
+    ]
+  );
+
+  const keyExtractor = useCallback((item: MusicTrack) => item.id, []);
+
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<MusicTrack> | null | undefined, index: number) => ({
+      length: ROW_HEIGHT,
+      offset: ROW_HEIGHT * index,
+      index,
+    }),
+    []
+  );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
 
       <View style={styles.container}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} hitSlop={12} style={styles.backButton}>
+          <Pressable
+            onPress={() => goBack()}
+            hitSlop={12}
+            style={styles.backButton}
+            unstable_pressDelay={0}
+          >
             <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           </Pressable>
 
@@ -235,6 +252,7 @@ export default function AllSongsScreen() {
             }}
             hitSlop={12}
             style={styles.searchButton}
+            unstable_pressDelay={0}
           >
             <Ionicons
               name={searchVisible ? 'close' : 'search-outline'}
@@ -263,6 +281,7 @@ export default function AllSongsScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: filterBy === 'all' }}
               style={[styles.filterButton, filterBy === 'all' && styles.filterButtonActive]}
+              unstable_pressDelay={0}
             >
               <Ionicons
                 name="musical-notes-outline"
@@ -279,6 +298,7 @@ export default function AllSongsScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: filterBy === 'favorites' }}
               style={[styles.filterButton, filterBy === 'favorites' && styles.filterButtonActive]}
+              unstable_pressDelay={0}
             >
               <Ionicons
                 name="heart"
@@ -295,12 +315,6 @@ export default function AllSongsScreen() {
         <View style={styles.sortSection}>
           <View style={styles.sortHeading}>
             <Text style={styles.controlLabel}>SORT BY</Text>
-            {isUpdating && (
-              <View style={styles.updatingIndicator}>
-                <ActivityIndicator size="small" color="#FF9900" />
-                <Text style={styles.updatingText}>Updating...</Text>
-              </View>
-            )}
             <Text style={styles.activeSort}>
               {sortOptions.find((option) => option.value === sortBy)?.label}
             </Text>
@@ -310,6 +324,8 @@ export default function AllSongsScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.sortOptions}
+            bounces={false}
+            overScrollMode="never"
           >
             {sortOptions.map((option) => {
               const active = sortBy === option.value;
@@ -321,6 +337,7 @@ export default function AllSongsScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   style={[styles.sortChip, active && styles.sortChipActive]}
+                  unstable_pressDelay={0}
                 >
                   {active && (
                     <Ionicons
@@ -350,15 +367,24 @@ export default function AllSongsScreen() {
             <Text style={styles.emptySubtitle}>
               Allow Radical Player to read audio files on your device.
             </Text>
-            <Pressable onPress={requestMusicPermission} style={styles.rescanButton}>
+            <Pressable
+              onPress={requestMusicPermission}
+              style={styles.rescanButton}
+              unstable_pressDelay={0}
+            >
               <Text style={styles.rescanText}>Allow Music Access</Text>
             </Pressable>
           </View>
         ) : (
           <FlatList
             data={filteredSongs}
-            keyExtractor={(item) => item.id}
+            keyExtractor={keyExtractor}
             renderItem={renderSong}
+            getItemLayout={getItemLayout}
+            initialNumToRender={12}
+            maxToRenderPerBatch={12}
+            windowSize={7}
+            removeClippedSubviews
             showsVerticalScrollIndicator={false}
             contentContainerStyle={
               filteredSongs.length === 0 ? styles.emptyList : styles.listContent
@@ -386,7 +412,11 @@ export default function AllSongsScreen() {
                 </Text>
 
                 {tracks.length === 0 && (
-                  <Pressable onPress={scanMusic} style={styles.rescanButton}>
+                  <Pressable
+                    onPress={scanMusic}
+                    style={styles.rescanButton}
+                    unstable_pressDelay={0}
+                  >
                     <Text style={styles.rescanText}>Scan Again</Text>
                   </Pressable>
                 )}
@@ -397,32 +427,7 @@ export default function AllSongsScreen() {
 
         <MiniPlayer />
 
-        <View style={styles.bottomNavigation}>
-          <Pressable style={styles.navItem} onPress={() => router.replace('/home')}>
-            <Ionicons name="home-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Home</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem}>
-            <Ionicons name="musical-notes" size={21} color="#FF9900" />
-            <Text style={styles.navActiveText}>Songs</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/playlists')}>
-            <Ionicons name="list-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Playlists</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/favourites')}>
-            <Ionicons name="heart-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Favourites</Text>
-          </Pressable>
-
-          <Pressable style={styles.navItem} onPress={() => router.push('/settings')}>
-            <Ionicons name="settings-outline" size={21} color="#888888" />
-            <Text style={styles.navText}>Settings</Text>
-          </Pressable>
-        </View>
+        <BottomNavigation activeTab="songs" />
       </View>
     </SafeAreaView>
   );
@@ -462,18 +467,6 @@ const styles = StyleSheet.create({
   sortSection: { paddingBottom: 12 },
   sortHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 9 },
   activeSort: { color: '#FF9900', fontSize: 10, fontWeight: '800' },
-  updatingIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 'auto',
-    marginRight: 9,
-  },
-  updatingText: {
-    color: '#FF9900',
-    fontSize: 9,
-    fontWeight: '700',
-  },
   sortOptions: { gap: 8, paddingRight: 5 },
   sortChip: {
     minHeight: 36,
@@ -493,7 +486,7 @@ const styles = StyleSheet.create({
   sortChipTextActive: { color: '#080808', fontWeight: '900' },
   listContent: { paddingBottom: 15 },
   songRow: {
-    minHeight: 67,
+    minHeight: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 1,
@@ -540,18 +533,4 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   rescanText: { color: '#080808', fontSize: 13, fontWeight: '900' },
-  bottomNavigation: {
-    height: 62,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    borderTopWidth: 1,
-    borderTopColor: '#222222',
-    marginHorizontal: -17,
-    paddingHorizontal: 3,
-    backgroundColor: '#050505',
-  },
-  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
-  navText: { color: '#888888', fontSize: 9 },
-  navActiveText: { color: '#FF9900', fontSize: 9, fontWeight: '800' },
 });
