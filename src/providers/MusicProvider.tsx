@@ -107,7 +107,6 @@ export function MusicProvider({
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Requested playback and confirmed playback are deliberately separate.
   const [playbackRequested, setPlaybackRequested] = useState(false);
   const playbackRequestedRef = useRef(false);
 
@@ -122,7 +121,6 @@ export function MusicProvider({
   const [recentlyPlayed, setRecentlyPlayed] = useState<string[]>([]);
   const [playlists, setPlaylists] = useState<MusicPlaylist[]>([]);
 
-  // Shuffle is intentionally disabled. Playback follows the active list.
   const shuffle = false;
 
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off');
@@ -312,7 +310,6 @@ export function MusicProvider({
     setCurrentTrack(track);
 
     setCurrentTime(0);
-    // Update the UI immediately; the native engine confirms playback shortly after.
     setIsPlaying(true);
     setPlaybackRequest(true);
 
@@ -415,7 +412,6 @@ export function MusicProvider({
   const handleEngineLoad = useCallback(() => {
     transitionLock.current = false;
     finishArmed.current = true;
-
     console.log('[RADICAL PLAYBACK] Selected audio source loaded.');
   }, []);
 
@@ -440,15 +436,14 @@ export function MusicProvider({
 
   const handleEnginePlaying = useCallback(() => {
     if (!playbackRequestedRef.current) return;
-
     setIsPlaying(true);
     console.log('[RADICAL PLAYBACK] Playback confirmed.');
   }, []);
 
   const handleEngineWaiting = useCallback(() => {
-    // Local files are decoded before playback starts. Keep this callback for
-    // platform events, but do not surface a buffering state for local tracks.
-    console.log('[RADICAL PLAYBACK] Audio preparation event received.');
+    // Native file decoding is internal to the engine. Keep the selected track
+    // and mini-player in their requested state instead of exposing a loading
+    // phase to the user.
   }, []);
 
   const handleEnginePause = useCallback(() => {
@@ -835,18 +830,23 @@ export function MusicProvider({
     }
 
     keepNotificationControls()
-      .then(() => PlaybackNotificationManager.show({
-      title: notificationTitle(currentTrack.title),
-      artist: currentTrack.artist || 'Unknown artist',
-      album: currentTrack.album || '',
-      duration: currentTrack.duration,
-      elapsedTime: notificationTimeBucket,
-      speed: isPlaying ? 1 : 0,
-       state: isPlaying ? 'playing' : 'paused',
-      skipInterval: 15,
-      }))
+      .then(() =>
+        PlaybackNotificationManager.show({
+          title: notificationTitle(currentTrack.title),
+          artist: currentTrack.artist || 'Unknown artist',
+          album: currentTrack.album || '',
+          duration: currentTrack.duration,
+          elapsedTime: notificationTimeBucket,
+          speed: isPlaying ? 1 : 0,
+          state: isPlaying ? 'playing' : 'paused',
+          skipInterval: 15,
+        })
+      )
       .catch((error) => {
-        console.warn('[RADICAL NOTIFICATION] Could not update notification:', error);
+        console.warn(
+          '[RADICAL NOTIFICATION] Could not update notification:',
+          error
+        );
       });
   }, [
     currentTrack,
@@ -854,6 +854,24 @@ export function MusicProvider({
     notificationTimeBucket,
     keepNotificationControls,
   ]);
+
+  // Next track to preload, computed from the active queue.
+  const nextSource = useMemo(() => {
+    if (!currentTrack || queue.length === 0) return null;
+
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    if (idx < 0) return null;
+
+    if (idx + 1 < queue.length) {
+      return queue[idx + 1]?.uri ?? null;
+    }
+
+    if (repeat === 'all' && queue.length > 0) {
+      return queue[0]?.uri ?? null;
+    }
+
+    return null;
+  }, [currentTrack, queue, repeat]);
 
   const value = useMemo<MusicContextValue>(() => ({
     tracks,
@@ -923,6 +941,7 @@ export function MusicProvider({
         ref={engineRef}
         source={currentTrack?.uri ?? ''}
         trackId={currentTrack?.id ?? ''}
+        nextSource={nextSource}
         settings={equalizer}
         shouldPlay={playbackRequested}
         onLoad={handleEngineLoad}

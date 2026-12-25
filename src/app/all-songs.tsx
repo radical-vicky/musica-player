@@ -44,7 +44,7 @@ const formatDuration = (seconds: number) => {
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
 
-const ROW_HEIGHT = 67;
+const ROW_HEIGHT = 74;
 
 export default function AllSongsScreen() {
   const {
@@ -162,7 +162,10 @@ export default function AllSongsScreen() {
 
           <Pressable
             hitSlop={10}
-            onPress={() => toggleFavorite(item.id)}
+            onPress={(event) => {
+              event.stopPropagation();
+              toggleFavorite(item.id);
+            }}
             style={styles.actionButton}
             accessibilityRole="button"
             accessibilityLabel={favorite ? 'Remove from favourites' : 'Add to favourites'}
@@ -177,7 +180,8 @@ export default function AllSongsScreen() {
 
           <Pressable
             hitSlop={10}
-            onPress={() => {
+            onPress={(event) => {
+              event.stopPropagation();
               if (active) togglePlayback();
               else void playTrack(item, filteredSongs);
             }}
@@ -206,19 +210,13 @@ export default function AllSongsScreen() {
     ]
   );
 
-  const keyExtractor = useCallback((item: MusicTrack) => item.id, []);
-
-  const getItemLayout = useCallback(
-    (_data: ArrayLike<MusicTrack> | null | undefined, index: number) => ({
-      length: ROW_HEIGHT,
-      offset: ROW_HEIGHT * index,
-      index,
-    }),
+  const keyExtractor = useCallback(
+    (item: MusicTrack, index: number) => `${item.id}-${index}`,
     []
   );
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <StatusBar barStyle="light-content" />
 
       <View style={styles.container}>
@@ -379,13 +377,12 @@ export default function AllSongsScreen() {
         ) : (
           <FlatList
             data={filteredSongs}
+            style={styles.songList}
             keyExtractor={keyExtractor}
             renderItem={renderSong}
-            getItemLayout={getItemLayout}
             initialNumToRender={12}
             maxToRenderPerBatch={12}
             windowSize={7}
-            removeClippedSubviews
             showsVerticalScrollIndicator={false}
             contentContainerStyle={
               filteredSongs.length === 0 ? styles.emptyList : styles.listContent
@@ -486,6 +483,7 @@ const styles = StyleSheet.create({
   sortChipText: { color: '#999999', fontSize: 9, fontWeight: '700' },
   sortChipTextActive: { color: '#080808', fontWeight: '900' },
   listContent: { paddingBottom: 15 },
+  songList: { flex: 1 },
   songRow: {
     minHeight: ROW_HEIGHT,
     flexDirection: 'row',

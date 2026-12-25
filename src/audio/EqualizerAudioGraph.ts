@@ -114,8 +114,6 @@ export function createEqualizerAudioGraph(
   const output = context.createGain();
   const limiter = context.createWaveShaper();
 
-  // Keep normal music below unity, but smoothly tame occasional peaks caused
-  // by EQ boosts instead of hard-clipping them into clicks and crackles.
   const limiterCurve = new Float32Array(1025);
   const limiterThreshold = 0.82;
   const limiterScale = Math.tanh(1.5);
@@ -135,9 +133,9 @@ export function createEqualizerAudioGraph(
     limiterCurve[index] = limitedMagnitude * sign;
   }
   limiter.curve = limiterCurve;
-  // Oversampling doubles DSP work. The curve is deliberately gentle enough
-  // to remain clean at the native sample rate on mobile devices.
   limiter.oversample = 'none';
+
+  /* ---------------- static wiring ---------------- */
 
   source.connect(subBass);
   subBass.connect(bassPunch);
@@ -184,6 +182,41 @@ export function createEqualizerAudioGraph(
   limiter.connect(output);
   output.connect(context.destination);
 
+  /* ---------------- reverb path (dynamic) ---------------- */
+
+  // The convolver is wired in ONLY when a room effect is active.
+  // The flag below tracks whether the path is currently connected.
+  let roomPathConnected = false;
+
+  const connectRoomPath = () => {
+    if (roomPathConnected) return;
+    lastFilter.connect(convolver);
+    convolver.connect(wetGain);
+    wetGain.connect(splitter);
+    roomPathConnected = true;
+  };
+
+  const disconnectRoomPath = () => {
+    if (!roomPathConnected) return;
+    try {
+      lastFilter.disconnect(convolver);
+    } catch {
+      // Fall back to disconnecting from everything if the specific
+      // destination overload is unsupported.
+      try {
+        lastFilter.disconnect();
+        lastFilter.connect(dryGain);
+      } catch {}
+    }
+    try {
+      convolver.disconnect();
+    } catch {}
+    try {
+      wetGain.disconnect();
+    } catch {}
+    roomPathConnected = false;
+  };
+
   const impulseCache = new Map<string, AudioBufferLike>();
 
   const createImpulse = (roomName: string): AudioBufferLike | null => {
@@ -224,7 +257,6 @@ export function createEqualizerAudioGraph(
   };
 
   let currentRoom = '';
-  let roomPathConnected = false;
 
   const update = (settings: EqualizerSettings) => {
     const active = settings.enabled;
@@ -290,24 +322,17 @@ export function createEqualizerAudioGraph(
       currentRoom = roomName;
 
       try {
-        convolver.buffer = createImpulse(roomName);
-
-        if (roomName !== 'Off' && !roomPathConnected) {
-          lastFilter.connect(convolver);
-          convolver.connect(wetGain);
-          wetGain.connect(splitter);
-          roomPathConnected = true;
-        } else if (roomName === 'Off' && roomPathConnected) {
-          // Do not leave an inactive convolver in the live audio graph. It is
-          // one of the most expensive nodes on mobile CPUs.
-          convolver.disconnect();
-          wetGain.disconnect();
+        if (roomName !== 'Off') {
+          convolver.buffer = createImpulse(roomName);
+          connectRoomPath();
+        } else {
+          disconnectRoomPath();
           convolver.buffer = null;
-          roomPathConnected = false;
         }
       } catch (error) {
         console.warn('[RADICAL REVERB] Could not create impulse:', error);
         convolver.buffer = null;
+        disconnectRoomPath();
       }
     }
 
@@ -318,9 +343,6 @@ export function createEqualizerAudioGraph(
 
     wetGain.gain.value = wetLevel;
     dryGain.gain.value = 1;
-
-    // The soft limiter above preserves perceived loudness while preventing
-    // boosted bass and charging-related route changes from hard-clipping.
     output.gain.value = 1;
   };
 
@@ -362,16 +384,15 @@ export function createEqualizerAudioGraph(
         } catch {}
       });
 
-      // A MediaElementAudioSourceNode can outlive the graph during a track
-      // swap. Disconnect it too so an old graph cannot keep producing a click.
-      try {
-        source.disconnect();
-      } catch {}
-
       /*
-       * Drop the impulse response buffer so the native convolver can
-       * release its AudioBuffer memory.
+       * The MediaElementAudioSourceNode is NOT disconnected here.
+       * AudioEngine.native.tsx owns that node and disconnects it
+       * itself at the correct moment (after the <Audio> element has
+       * been paused). Calling source.disconnect() here was crashing
+       * on Android when the old Audio element was being torn down
+       * during a track switch.
        */
+
       try {
         convolver.buffer = null;
       } catch {}
