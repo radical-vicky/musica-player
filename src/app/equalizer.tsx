@@ -1,5 +1,6 @@
 ﻿import React from 'react';
 import BottomNavigation from '../components/BottomNavigation';
+import MiniPlayer from '../components/MiniPlayer';
 import {
   ScrollView,
   StatusBar,
@@ -19,12 +20,13 @@ import {
   EqualizerPreset,
   useEqualizer,
 } from '../providers/EqualizerProvider';
+import { colors, layout } from '../theme';
 
-const ORANGE = '#FF9900';
-const BACKGROUND = '#050505';
-const PANEL = '#111111';
-const WHITE = '#F4F4F4';
-const MUTED = '#858585';
+const ORANGE = colors.accent;
+const BACKGROUND = colors.background;
+const PANEL = colors.glass;
+const WHITE = colors.text;
+const MUTED = colors.muted;
 
 const ROOM_EFFECTS = [
   'Off',
@@ -44,6 +46,7 @@ function EnhancementRow({
   onValueChange,
   onAmountChange,
   amountLabel,
+  icon,
 }: {
   title: string;
   subtitle: string;
@@ -52,10 +55,14 @@ function EnhancementRow({
   onValueChange: (value: boolean) => void;
   onAmountChange: (value: number) => void;
   amountLabel: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
 }) {
   return (
     <View style={styles.enhancementRow}>
       <View style={styles.enhancementTop}>
+        <View style={styles.enhancementIcon}>
+          <Ionicons name={icon} size={19} color={ORANGE} />
+        </View>
         <View style={styles.toggleCopy}>
           <Text style={styles.toggleTitle}>{title}</Text>
           <Text style={styles.toggleSubtitle}>{subtitle}</Text>
@@ -154,7 +161,7 @@ export default function EqualizerScreen() {
       >
         <View style={styles.powerPanel}>
           <View style={styles.powerIcon}>
-            <Ionicons name="options-outline" size={25} color={ORANGE} />
+            <Ionicons name="pulse-outline" size={25} color={ORANGE} />
           </View>
 
           <View style={styles.powerCopy}>
@@ -192,10 +199,13 @@ export default function EqualizerScreen() {
                 key={item}
                 onPress={() => setPreset(item as EqualizerPreset)}
                 unstable_pressDelay={0}
-                style={[
+                style={({ pressed }) => [
                   styles.presetButton,
                   selected && styles.presetButtonActive,
+                  pressed && styles.controlPressed,
                 ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
               >
                 <Text
                   style={[
@@ -265,6 +275,7 @@ export default function EqualizerScreen() {
         <View style={styles.enhancementPanel}>
           <EnhancementRow
             title="Bass Boost"
+            icon="flame-outline"
             subtitle="Deeper sub-bass and stronger bass punch"
             value={bassBoost}
             amount={bassBoostAmount}
@@ -276,6 +287,7 @@ export default function EqualizerScreen() {
 
           <EnhancementRow
             title="Clarity"
+            icon="sparkles-outline"
             subtitle="Cleaner vocals and more instrument presence"
             value={clarity}
             amount={clarityAmount}
@@ -287,6 +299,7 @@ export default function EqualizerScreen() {
 
           <EnhancementRow
             title="Spatial Audio"
+            icon="expand-outline"
             subtitle="Expand the stereo image while keeping the centre"
             value={spatial}
             amount={spatialAmount}
@@ -315,10 +328,13 @@ export default function EqualizerScreen() {
                   key={effect}
                   onPress={() => setRoomEffect(effect as typeof roomEffect)}
                   unstable_pressDelay={0}
-                  style={[
+                style={({ pressed }) => [
                     styles.roomOption,
                     selected && styles.roomOptionActive,
+                  pressed && styles.controlPressed,
                   ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
                 >
                   <Text
                     style={[
@@ -359,14 +375,15 @@ export default function EqualizerScreen() {
         </View>
 
         <View style={styles.footer}>
-          <Ionicons name="headset-outline" size={18} color={ORANGE} />
+          <Ionicons name="save-outline" size={18} color={ORANGE} />
           <Text style={styles.footerText}>
             Effects and intensity settings are saved automatically.
           </Text>
         </View>
       </ScrollView>
 
-      <BottomNavigation activeTab="songs" />
+      <MiniPlayer />
+      <BottomNavigation activeTab="settings" />
     </SafeAreaView>
   );
 }
@@ -385,7 +402,7 @@ const styles = StyleSheet.create({
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: layout.radius,
     backgroundColor: '#151515',
     alignItems: 'center',
     justifyContent: 'center',
@@ -416,13 +433,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   content: {
-    paddingHorizontal: 18,
+    paddingHorizontal: layout.screenPadding,
     paddingTop: 10,
-    paddingBottom: 35,
+    paddingBottom: 120,
   },
   powerPanel: {
     minHeight: 78,
-    borderRadius: 15,
+    borderRadius: layout.radius,
     backgroundColor: PANEL,
     paddingHorizontal: 14,
     flexDirection: 'row',
@@ -432,10 +449,19 @@ const styles = StyleSheet.create({
   powerIcon: {
     width: 44,
     height: 44,
-    borderRadius: 13,
+    borderRadius: layout.radiusSmall,
     backgroundColor: '#251A0B',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  enhancementIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: layout.radiusSmall,
+    backgroundColor: '#251A0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
   },
   powerCopy: {
     flex: 1,
@@ -475,7 +501,7 @@ const styles = StyleSheet.create({
   presetButton: {
     paddingHorizontal: 15,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: layout.radius,
     backgroundColor: '#151515',
     borderWidth: 1,
     borderColor: '#242424',
@@ -483,6 +509,10 @@ const styles = StyleSheet.create({
   presetButtonActive: {
     backgroundColor: '#2B1D0B',
     borderColor: ORANGE,
+  },
+  controlPressed: {
+    opacity: 0.65,
+    transform: [{ scale: 0.98 }],
   },
   presetText: {
     color: '#A5A5A5',
@@ -494,7 +524,7 @@ const styles = StyleSheet.create({
   },
   equalizerPanel: {
     backgroundColor: PANEL,
-    borderRadius: 16,
+    borderRadius: layout.radius,
     padding: 15,
     marginBottom: 27,
   },
@@ -573,7 +603,7 @@ const styles = StyleSheet.create({
   },
   enhancementPanel: {
     backgroundColor: PANEL,
-    borderRadius: 15,
+    borderRadius: layout.radius,
     paddingHorizontal: 14,
   },
   enhancementRow: {
@@ -626,7 +656,7 @@ const styles = StyleSheet.create({
   },
   roomPanel: {
     backgroundColor: PANEL,
-    borderRadius: 15,
+    borderRadius: layout.radius,
     padding: 15,
     marginBottom: 5,
   },
@@ -643,7 +673,7 @@ const styles = StyleSheet.create({
   roomOption: {
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: 18,
+    borderRadius: layout.radius,
     backgroundColor: '#191919',
     borderWidth: 1,
     borderColor: '#303030',

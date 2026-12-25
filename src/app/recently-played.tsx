@@ -14,6 +14,7 @@ import { goBack } from '../utils/navigation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMusic, type MusicTrack } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
+import { colors, layout } from '../theme';
 
 export default function RecentlyPlayedScreen() {
   const {
@@ -44,7 +45,6 @@ export default function RecentlyPlayedScreen() {
       playTrack(track, recentSongs);
     }
 
-    router.push('/now-playing');
   };
 
   const renderSong = ({ item, index }: { item: MusicTrack; index: number }) => {
@@ -154,7 +154,7 @@ export default function RecentlyPlayedScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: colors.background,
   },
   header: {
     flexDirection: 'row',
@@ -201,8 +201,8 @@ const styles = StyleSheet.create({
   artwork: {
     width: 48,
     height: 48,
-    borderRadius: 8,
-    backgroundColor: '#171717',
+    borderRadius: layout.radiusSmall,
+    backgroundColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FF9900',
     paddingHorizontal: 22,
     paddingVertical: 12,
-    borderRadius: 25,
+    borderRadius: layout.radius,
     marginTop: 22,
   },
   actionButtonText: {

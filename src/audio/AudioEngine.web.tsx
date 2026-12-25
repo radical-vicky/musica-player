@@ -226,6 +226,10 @@ export const AudioEngine = forwardRef<
     };
   }, [disposeGraph]);
 
+  // Keep the engine mounted so its AudioContext survives track changes, but
+  // do not render an empty media source before the first track is selected.
+  if (!source) return null;
+
   return createElement('audio' as any, {
     ref: audioRef,
     src: source,

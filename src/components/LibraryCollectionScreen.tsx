@@ -10,11 +10,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { goBack } from '../utils/navigation';
 import { MusicTrack, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from './MiniPlayer';
 import BottomNavigation from './BottomNavigation';
+import { colors, layout } from '../theme';
 
 type CollectionType = 'artists' | 'albums' | 'folders' | 'favourites';
 
@@ -34,6 +34,11 @@ export default function LibraryCollectionScreen({ type }: Props) {
     favorites,
     isLoading,
     playTrack,
+    togglePlayback,
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
     requestMusicPermission,
   } = useMusic();
 
@@ -92,30 +97,59 @@ export default function LibraryCollectionScreen({ type }: Props) {
 
   const isShowingTracks = type === 'favourites' || selectedCollection !== null;
 
-  const renderTrack = ({ item }: { item: MusicTrack }) => (
-    <Pressable
-      style={styles.trackRow}
-      onPress={() => {
-        void playTrack(item, visibleTracks);
-        router.push('/now-playing');
-      }}
-    >
-      <View style={styles.trackArtwork}>
-        <Ionicons name="musical-note" size={19} color="#FF9900" />
-      </View>
+  const formatTime = (seconds: number) => {
+    const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+    return `${Math.floor(safeSeconds / 60)}:${String(safeSeconds % 60).padStart(2, '0')}`;
+  };
 
-      <View style={styles.trackInfo}>
-        <Text numberOfLines={1} style={styles.trackTitle}>
-          {item.title}
-        </Text>
-        <Text numberOfLines={1} style={styles.trackArtist}>
-          {item.artist}
-        </Text>
-      </View>
+  const renderTrack = ({ item }: { item: MusicTrack }) => {
+    const active = currentTrack?.id === item.id;
+    const itemDuration = active && duration > 0 ? duration : item.duration;
+    const progress = active && itemDuration > 0
+      ? Math.min(100, (currentTime / itemDuration) * 100)
+      : 0;
 
-      <Ionicons name="play-circle-outline" size={25} color="#FF9900" />
-    </Pressable>
-  );
+    return (
+      <Pressable
+        style={({ pressed }) => [
+          styles.trackRow,
+          active && styles.trackRowActive,
+          pressed && styles.trackRowPressed,
+        ]}
+        onPress={() => {
+          if (active) togglePlayback();
+          else void playTrack(item, visibleTracks);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={`${active && isPlaying ? 'Pause' : 'Play'} ${item.title} by ${item.artist || 'Unknown Artist'}`}
+      >
+        <View style={[styles.trackArtwork, active && styles.trackArtworkActive]}>
+          <Ionicons
+            name={active && isPlaying ? 'volume-high' : 'musical-note'}
+            size={19}
+            color={active ? colors.accent : '#FF9900'}
+          />
+        </View>
+
+        <View style={styles.trackInfo}>
+          <Text numberOfLines={1} style={[styles.trackTitle, active && styles.trackTitleActive]}>
+            {item.title}
+          </Text>
+          <Text numberOfLines={1} style={styles.trackArtist}>
+            {active ? `${formatTime(currentTime)} / ${formatTime(itemDuration)}` : item.artist || 'Unknown Artist'}
+          </Text>
+        </View>
+
+        <Ionicons
+          name={active && isPlaying ? 'pause-circle' : active ? 'play-circle' : 'play-circle-outline'}
+          size={25}
+          color={active ? colors.accent : '#FF9900'}
+        />
+        {active && <View style={[styles.trackProgress, { width: `${progress}%` }]} />}
+      </Pressable>
+    );
+  };
 
   const renderCollection = ({ item }: { item: MusicCollection }) => (
     <Pressable
@@ -247,10 +281,10 @@ export default function LibraryCollectionScreen({ type }: Props) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#050505' },
+  safe: { flex: 1, backgroundColor: colors.background },
   header: {
     height: 62,
-    paddingHorizontal: 22,
+    paddingHorizontal: layout.screenPadding,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -259,38 +293,58 @@ const styles = StyleSheet.create({
   content: { flex: 1 },
   list: { paddingHorizontal: 19, paddingBottom: 35 },
   trackRow: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#171717',
+    borderBottomColor: colors.border,
   },
+  trackRowActive: {
+    backgroundColor: colors.accentSoft,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accent,
+    paddingLeft: 9,
+  },
+  trackRowPressed: { backgroundColor: colors.glassPressed },
   collectionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#171717',
+    borderBottomColor: colors.border,
   },
   trackArtwork: {
     width: 47,
     height: 47,
-    borderRadius: 9,
-    backgroundColor: '#151515',
+    borderRadius: layout.radiusSmall,
+    backgroundColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  trackArtworkActive: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accent,
   },
   collectionArtwork: {
     width: 53,
     height: 53,
-    borderRadius: 12,
-    backgroundColor: '#151515',
+    borderRadius: layout.radiusSmall,
+    backgroundColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
   },
   trackInfo: { flex: 1, marginLeft: 13, marginRight: 10 },
-  trackTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  trackArtist: { color: '#858585', fontSize: 11, marginTop: 5 },
+  trackTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  trackTitleActive: { color: colors.accent },
+  trackArtist: { color: colors.muted, fontSize: 11, marginTop: 5 },
+  trackProgress: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    height: 2,
+    backgroundColor: colors.accent,
+  },
   center: {
     flex: 1,
     alignItems: 'center',
@@ -311,8 +365,8 @@ const styles = StyleSheet.create({
     marginTop: 9,
   },
   actionButton: {
-    backgroundColor: '#FF9900',
-    borderRadius: 25,
+    backgroundColor: colors.accent,
+    borderRadius: layout.radius,
     paddingHorizontal: 22,
     paddingVertical: 13,
     marginTop: 22,

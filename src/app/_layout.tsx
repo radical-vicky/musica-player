@@ -1,6 +1,6 @@
-﻿import React from 'react';
+import React, { useEffect } from 'react';
 import { StatusBar } from 'react-native';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { NavigationBar } from 'expo-navigation-bar';
 import * as SystemUI from 'expo-system-ui';
 import {
@@ -10,10 +10,22 @@ import {
 
 import { MusicProvider } from '../providers/MusicProvider';
 import { EqualizerProvider } from '../providers/EqualizerProvider';
+import { colors } from '../theme';
 
-SystemUI.setBackgroundColorAsync('#050505').catch(() => {});
+SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
 
 export default function RootLayout() {
+  useEffect(() => {
+    // Warm bottom navigation destinations before the first tap.
+    router.prefetch('/home');
+    router.prefetch('/all-songs');
+    router.prefetch('/playlists');
+    router.prefetch('/favourites');
+    router.prefetch('/settings');
+    router.prefetch('/queue');
+    router.prefetch('/equalizer');
+  }, []);
+
   return (
     <SafeAreaProvider>
       <EqualizerProvider>
@@ -22,7 +34,7 @@ export default function RootLayout() {
             edges={['top']}
             style={{
               flex: 1,
-              backgroundColor: '#050505',
+              backgroundColor: colors.background,
             }}
           >
             <StatusBar
@@ -35,9 +47,9 @@ export default function RootLayout() {
               screenOptions={{
                 headerShown: false,
                 contentStyle: {
-                  backgroundColor: '#050505',
+                  backgroundColor: colors.background,
                 },
-                animation: 'fade',
+                animation: 'none',
               }}
             />
           </SafeAreaView>

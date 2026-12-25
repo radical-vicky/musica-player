@@ -12,11 +12,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { goBack } from '../utils/navigation';
 import { MusicTrack, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
 import BottomNavigation from '../components/BottomNavigation';
+import { colors, layout } from '../theme';
 
 type SortOption =
   | 'recent'
@@ -138,9 +138,10 @@ export default function AllSongsScreen() {
           style={styles.songRow}
           onPress={() => {
             void playTrack(item, filteredSongs);
-            router.push('/now-playing');
           }}
           unstable_pressDelay={0}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.title} by ${item.artist || 'Unknown Artist'}`}
         >
           <View style={styles.artwork}>
             <Ionicons
@@ -434,8 +435,8 @@ export default function AllSongsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#000000' },
-  container: { flex: 1, backgroundColor: '#000000', paddingHorizontal: 17 },
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.background, paddingHorizontal: layout.screenPadding },
   header: { height: 58, flexDirection: 'row', alignItems: 'center' },
   backButton: { width: 39, alignItems: 'flex-start', justifyContent: 'center' },
   headerTitle: { flex: 1, color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginLeft: 5 },
@@ -456,12 +457,12 @@ const styles = StyleSheet.create({
     gap: 7,
     minHeight: 35,
     paddingHorizontal: 14,
-    borderRadius: 18,
+    borderRadius: layout.radius,
     borderWidth: 1,
     borderColor: '#292929',
     backgroundColor: '#101010',
   },
-  filterButtonActive: { backgroundColor: '#FF9900', borderColor: '#FF9900' },
+  filterButtonActive: { backgroundColor: colors.accent, borderColor: colors.accent },
   filterText: { color: '#AAAAAA', fontSize: 10, fontWeight: '700' },
   filterTextActive: { color: '#080808' },
   sortSection: { paddingBottom: 12 },
@@ -476,12 +477,12 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 18,
+    borderRadius: layout.radius,
     borderWidth: 1,
     borderColor: '#292929',
     backgroundColor: '#101010',
   },
-  sortChipActive: { borderColor: '#FF9900', backgroundColor: '#FF9900' },
+  sortChipActive: { borderColor: colors.accent, backgroundColor: colors.accent },
   sortChipText: { color: '#999999', fontSize: 9, fontWeight: '700' },
   sortChipTextActive: { color: '#080808', fontWeight: '900' },
   listContent: { paddingBottom: 15 },
@@ -496,8 +497,10 @@ const styles = StyleSheet.create({
   artwork: {
     width: 49,
     height: 49,
-    borderRadius: 9,
-    backgroundColor: '#191919',
+     borderRadius: layout.radiusSmall,
+     backgroundColor: colors.glass,
+     borderWidth: 1,
+     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -525,9 +528,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 9,
   },
-  rescanButton: {
-    backgroundColor: '#FF9900',
-    borderRadius: 24,
+   rescanButton: {
+     backgroundColor: colors.accent,
+     borderRadius: layout.radius,
     paddingHorizontal: 25,
     paddingVertical: 12,
     marginTop: 20,

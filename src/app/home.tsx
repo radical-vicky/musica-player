@@ -16,6 +16,7 @@ import { router } from 'expo-router';
 import { useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
 import BottomNavigation from '../components/BottomNavigation';
+import { colors, layout } from '../theme';
 
 const formatDuration = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
@@ -106,7 +107,7 @@ export default function HomeScreen() {
           >
             <Image
               source={HEADPHONES_ART}
-              style={styles.heroImage}
+              style={{ width: '100%', height: '100%' }}
               resizeMode="contain"
               fadeDuration={0}
             />
@@ -185,9 +186,10 @@ export default function HomeScreen() {
                 style={styles.songRow}
                 onPress={() => {
                   void playTrack(song, tracks);
-                  router.push('/now-playing');
                 }}
                 unstable_pressDelay={0}
+                accessibilityRole="button"
+                accessibilityLabel={`Play ${song.title} by ${song.artist || 'Unknown Artist'}`}
               >
                 <View style={styles.songArtwork}>
                   <Ionicons name="musical-note" size={21} color="#FF9900" />
@@ -292,32 +294,32 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#000000' },
-  screen: { flex: 1, backgroundColor: '#000000', paddingHorizontal: 16 },
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: layout.screenPadding },
   header: { height: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerButton: { width: 35, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', letterSpacing: -0.5 },
-  orange: { color: '#FF9900' },
-  scrollContent: { paddingBottom: 10 },
-  hero: { height: 205, width: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: '#000000' },
+  headerTitle: { color: colors.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.5 },
+  orange: { color: colors.accent },
+  scrollContent: { paddingBottom: layout.bottomInset },
+  hero: { height: 220, width: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: '#000000', borderRadius: layout.radius, borderWidth: 1, borderColor: '#1A1A1A' },
   heroImage: { width: '100%', height: '100%' },
-  heroNowPlaying: { position: 'absolute', bottom: 8, left: 8, right: 8, backgroundColor: 'rgba(10,10,10,0.88)', borderRadius: 10, padding: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroNowPlaying: { position: 'absolute', bottom: 10, left: 10, right: 10, backgroundColor: 'rgba(5,5,5,0.92)', borderRadius: layout.radiusSmall, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.border },
   heroNowPlayingText: { flex: 1, marginRight: 10 },
   heroEyebrow: { color: '#FF9900', fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
   heroTrackTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', marginTop: 3 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 13, marginBottom: 12 },
-  sectionTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  seeAll: { color: '#E0E0E0', fontSize: 11, fontWeight: '600' },
+  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  seeAll: { color: colors.muted, fontSize: 11, fontWeight: '700' },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 9 },
-  quickTile: { width: '48.5%', height: 76, borderRadius: 12, backgroundColor: '#191919', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  quickTitle: { color: '#FFFFFF', fontSize: 11, fontWeight: '600' },
+  quickTile: { width: '48.5%', height: 82, borderRadius: layout.radiusSmall, backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', gap: 7 },
+  quickTitle: { color: colors.text, fontSize: 12, fontWeight: '700' },
   pressed: { opacity: 0.75 },
   recentHeader: { marginTop: 23, marginBottom: 8 },
-  songRow: { minHeight: 57, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#171717', paddingVertical: 6 },
-  songArtwork: { width: 43, height: 43, borderRadius: 8, marginRight: 10, backgroundColor: '#191919', alignItems: 'center', justifyContent: 'center' },
+  songRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 8 },
+  songArtwork: { width: 46, height: 46, borderRadius: layout.radiusSmall, marginRight: 12, backgroundColor: colors.glassStrong, alignItems: 'center', justifyContent: 'center' },
   songInfo: { flex: 1, paddingRight: 8 },
-  songTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  songSubtitle: { color: '#A0A0A0', fontSize: 10, marginTop: 4 },
+  songTitle: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  songSubtitle: { color: colors.muted, fontSize: 11, marginTop: 4 },
   loadingRow: { height: 65, flexDirection: 'row', alignItems: 'center', gap: 10 },
   loadingText: { color: '#999999', fontSize: 11 },
   emptyRecent: { alignItems: 'center', paddingVertical: 20, gap: 9 },

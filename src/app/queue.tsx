@@ -9,10 +9,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { goBack } from '../utils/navigation';
 import { useMusic } from '../providers/MusicProvider';
 import BottomNavigation from '../components/BottomNavigation';
+import { colors, layout } from '../theme';
 
 const formatDuration = (seconds: number) => {
   const safeSeconds = Math.max(0, Math.floor(seconds || 0));
@@ -49,7 +49,6 @@ export default function QueueScreen() {
   const handleSelectTrack = useCallback(
     (track: (typeof queue)[number]) => {
       void playTrack(track);
-      goBack('/now-playing');
     },
     [playTrack]
   );
@@ -202,7 +201,7 @@ export default function QueueScreen() {
             />
 
             <Text style={styles.emptyTitle}>
-              You're at the end
+              You{"'"}re at the end
             </Text>
 
             <Text style={styles.emptySubtitle}>
@@ -238,15 +237,16 @@ export default function QueueScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: colors.background,
   },
   header: {
     height: 68,
     paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: colors.backgroundElevated,
     borderBottomWidth: 1,
-    borderBottomColor: '#171717',
+    borderBottomColor: colors.border,
   },
   backButton: {
     width: 40,
@@ -273,6 +273,12 @@ const styles = StyleSheet.create({
   headerRight: {
     alignItems: 'center',
     minWidth: 38,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: layout.radiusSmall,
   },
   count: {
     color: '#FF9900',
@@ -288,8 +294,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   currentSection: {
-    paddingHorizontal: 22,
-    paddingTop: 25,
+    paddingHorizontal: 18,
+    paddingTop: 18,
   },
   sectionLabel: {
     color: '#FF9900',
@@ -300,17 +306,19 @@ const styles = StyleSheet.create({
   currentCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#111111',
+    backgroundColor: colors.glassStrong,
     borderWidth: 1,
-    borderColor: '#292017',
-    borderRadius: 13,
+    borderColor: colors.border,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.accent,
+    borderRadius: layout.radius,
     padding: 13,
     marginTop: 12,
   },
   currentIcon: {
     width: 43,
     height: 43,
-    borderRadius: 10,
+    borderRadius: layout.radiusSmall,
     backgroundColor: '#21180D',
     alignItems: 'center',
     justifyContent: 'center',
@@ -331,9 +339,9 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   queueHeading: {
-    paddingHorizontal: 22,
-    paddingTop: 29,
-    paddingBottom: 13,
+    paddingHorizontal: 18,
+    paddingTop: 22,
+    paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -363,7 +371,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingBottom: 20,
   },
   trackRow: {
@@ -375,7 +383,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   trackRowPressed: {
-    backgroundColor: '#17120C',
+    backgroundColor: colors.accentSoft,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.accent,
   },
   trackNumber: {
     width: 27,
@@ -386,8 +396,10 @@ const styles = StyleSheet.create({
   songIcon: {
     width: 39,
     height: 39,
-    borderRadius: 8,
-    backgroundColor: '#151515',
+    borderRadius: layout.radiusSmall,
+    backgroundColor: colors.glassStrong,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -447,6 +459,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     paddingHorizontal: 15,
+    backgroundColor: colors.backgroundElevated,
   },
   footerText: {
     color: '#666666',

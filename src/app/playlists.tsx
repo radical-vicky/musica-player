@@ -12,16 +12,15 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { goBack } from '../utils/navigation';
 import { MusicPlaylist, useMusic } from '../providers/MusicProvider';
 import MiniPlayer from '../components/MiniPlayer';
 import BottomNavigation from '../components/BottomNavigation';
+import { colors, layout } from '../theme';
 
 export default function PlaylistsScreen() {
   const {
     playlists,
-    tracks,
     createPlaylist,
     deletePlaylist,
     getPlaylistTracks,
@@ -179,17 +178,17 @@ export default function PlaylistsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#050505' },
+  safe: { flex: 1, backgroundColor: colors.background },
   header: { height: 62, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { color: '#FFFFFF', fontSize: 21, fontWeight: '900' },
   intro: { paddingHorizontal: 23, marginTop: 17 },
   introTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900' },
   introSubtitle: { color: '#888888', fontSize: 12, marginTop: 6 },
-  createButton: { height: 49, marginHorizontal: 22, marginTop: 20, borderRadius: 25, backgroundColor: '#FF9900', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  createButton: { height: 49, marginHorizontal: 22, marginTop: 20, borderRadius: 3, backgroundColor: colors.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
   createText: { color: '#080808', fontWeight: '900', fontSize: 13 },
   list: { paddingHorizontal: 20, paddingTop: 15, paddingBottom: 95 },
   playlistRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#191919' },
-  artwork: { width: 57, height: 57, borderRadius: 11, backgroundColor: '#171717', alignItems: 'center', justifyContent: 'center' },
+  artwork: { width: 57, height: 57, borderRadius: layout.radiusSmall, backgroundColor: '#171717', alignItems: 'center', justifyContent: 'center' },
   details: { flex: 1, marginLeft: 14 },
   playlistName: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   subtitle: { color: '#888888', fontSize: 11, marginTop: 5 },
@@ -197,14 +196,14 @@ const styles = StyleSheet.create({
   emptyTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '900', marginTop: 17 },
   emptySubtitle: { color: '#888888', fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 8 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', alignItems: 'center', justifyContent: 'center', padding: 25 },
-  modalCard: { width: '100%', backgroundColor: '#151515', borderRadius: 18, padding: 22, borderWidth: 1, borderColor: '#292929' },
+  modalCard: { width: '100%', backgroundColor: colors.backgroundElevated, borderRadius: layout.radius, padding: 22, borderWidth: 1, borderColor: colors.border },
   modalTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900' },
   modalSubtitle: { color: '#888888', fontSize: 12, marginTop: 7 },
-  input: { height: 49, borderWidth: 1, borderColor: '#373737', borderRadius: 10, color: '#FFFFFF', paddingHorizontal: 13, marginTop: 20, fontSize: 14 },
+  input: { height: 49, borderWidth: 1, borderColor: '#373737', borderRadius: layout.radiusSmall, color: '#FFFFFF', paddingHorizontal: 13, marginTop: 20, fontSize: 14 },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 22 },
   cancelButton: { paddingHorizontal: 17, paddingVertical: 12 },
   cancelText: { color: '#AAAAAA', fontWeight: '700' },
-  saveButton: { backgroundColor: '#FF9900', borderRadius: 22, paddingHorizontal: 22, paddingVertical: 12 },
+  saveButton: { backgroundColor: colors.accent, borderRadius: 3, paddingHorizontal: 22, paddingVertical: 12 },
   saveText: { color: '#080808', fontWeight: '900' },
 });
 

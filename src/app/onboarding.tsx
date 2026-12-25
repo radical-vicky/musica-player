@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import { colors } from '../theme';
 
 const HEADPHONES_ART = require('../../assets/images/headphones.png');
 
@@ -38,31 +39,28 @@ const PAGES = [
 
 export default function OnboardingScreen() {
   const [page, setPage] = useState(0);
+  const [isAnimating, setIsAnimating] = useState(false);
   const { width, height } = useWindowDimensions();
 
-  const slideX = useRef(new Animated.Value(0)).current;
-  const isAnimating = useRef(false);
-  const currentPage = useRef(0);
+  const [slideX] = useState(() => new Animated.Value(0));
 
-  currentPage.current = page;
-
-  const goHome = () => {
+  const goHome = React.useCallback(() => {
     router.replace('/home');
-  };
+  }, []);
 
-  const changePage = (nextPage: number) => {
-    if (isAnimating.current) return;
+  const changePage = React.useCallback((nextPage: number) => {
+    if (isAnimating) return;
 
     if (nextPage >= PAGES.length) {
       goHome();
       return;
     }
 
-    if (nextPage < 0 || nextPage === currentPage.current) return;
+    if (nextPage < 0 || nextPage === page) return;
 
-    isAnimating.current = true;
+    setIsAnimating(true);
 
-    const direction = nextPage > currentPage.current ? 1 : -1;
+    const direction = nextPage > page ? 1 : -1;
 
     Animated.timing(slideX, {
       toValue: -direction * width,
@@ -78,26 +76,27 @@ export default function OnboardingScreen() {
         bounciness: 3,
         useNativeDriver: true,
       }).start(() => {
-        isAnimating.current = false;
+        setIsAnimating(false);
       });
     });
-  };
+  }, [goHome, isAnimating, page, setIsAnimating, slideX, width]);
 
-  const panResponder = useRef(
-    PanResponder.create({
+  const panResponder = React.useMemo(
+    () => PanResponder.create({
       onMoveShouldSetPanResponder: (_, gesture) =>
         Math.abs(gesture.dx) > 18 &&
         Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
 
       onPanResponderRelease: (_, gesture) => {
         if (gesture.dx < -55) {
-          changePage(currentPage.current + 1);
+          changePage(page + 1);
         } else if (gesture.dx > 55) {
-          changePage(currentPage.current - 1);
+          changePage(page - 1);
         }
       },
-    })
-  ).current;
+    }),
+    [changePage, page]
+  );
 
   const artworkWidth = Math.min(width * 0.94, 410);
   const artworkHeight = Math.min(height * 0.53, 440);
@@ -192,11 +191,11 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: colors.background,
   },
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: colors.background,
     paddingHorizontal: 22,
     paddingTop: 8,
     paddingBottom: 18,
@@ -273,17 +272,17 @@ const styles = StyleSheet.create({
   dot: {
     width: 9,
     height: 9,
-    borderRadius: 9,
+    borderRadius: 3,
     backgroundColor: '#555555',
   },
   activeDot: {
     width: 24,
-    backgroundColor: '#FF9900',
+    backgroundColor: colors.accent,
   },
   getStartedButton: {
     width: '100%',
     height: 54,
-    borderRadius: 30,
+    borderRadius: 3,
     backgroundColor: '#FF9900',
     alignItems: 'center',
     justifyContent: 'center',

@@ -73,6 +73,10 @@ const FAVORITES_KEY = 'radical-player-favorites-v1';
 const RECENT_KEY = 'radical-player-recent-v1';
 const PLAYLISTS_KEY = 'radical-player-playlists-v1';
 
+const notificationTitle = (title: string) => (
+  title.length > 36 ? `${title.slice(0, 33).trimEnd()}...` : title
+);
+
 const MusicContext = createContext<MusicContextValue | undefined>(undefined);
 
 function titleFromFilename(filename: string) {
@@ -279,8 +283,7 @@ export function MusicProvider({
     track: MusicTrack,
     list?: MusicTrack[]
   ) => {
-    const requestedQueue = tracks;
-    void list;
+    const requestedQueue = list && list.length > 0 ? list : tracks;
 
     const nextQueue = requestedQueue.some(
       (item) => item.id === track.id
@@ -309,8 +312,8 @@ export function MusicProvider({
     setCurrentTrack(track);
 
     setCurrentTime(0);
-    setIsPlaying(false);
-    setIsLoading(true);
+    // Update the UI immediately; the native engine confirms playback shortly after.
+    setIsPlaying(true);
     setPlaybackRequest(true);
 
     console.log('[RADICAL PLAYBACK] Track selected:', {
@@ -364,8 +367,6 @@ export function MusicProvider({
         finishArmed.current = false;
         setPlaybackRequest(false);
         setIsPlaying(false);
-        setIsLoading(false);
-
         console.log('[RADICAL PLAYBACK] End of queue reached.');
         return;
       }
@@ -401,7 +402,6 @@ export function MusicProvider({
     if (repeat === 'one') {
       setCurrentTime(0);
       setIsPlaying(false);
-      setIsLoading(true);
       setPlaybackRequest(true);
 
       engineRef.current?.seekTo(0);
@@ -416,8 +416,6 @@ export function MusicProvider({
     transitionLock.current = false;
     finishArmed.current = true;
 
-    setIsLoading(playbackRequestedRef.current);
-
     console.log('[RADICAL PLAYBACK] Selected audio source loaded.');
   }, []);
 
@@ -426,7 +424,6 @@ export function MusicProvider({
     finishArmed.current = false;
 
     setPlaybackRequest(false);
-    setIsLoading(false);
     setIsPlaying(false);
 
     console.warn('[RADICAL PLAYBACK] Audio engine error:', error);
@@ -445,15 +442,13 @@ export function MusicProvider({
     if (!playbackRequestedRef.current) return;
 
     setIsPlaying(true);
-    setIsLoading(false);
-
     console.log('[RADICAL PLAYBACK] Playback confirmed.');
   }, []);
 
   const handleEngineWaiting = useCallback(() => {
-    setIsLoading(true);
-
-    console.log('[RADICAL PLAYBACK] Audio is buffering.');
+    // Local files are decoded before playback starts. Keep this callback for
+    // platform events, but do not surface a buffering state for local tracks.
+    console.log('[RADICAL PLAYBACK] Audio preparation event received.');
   }, []);
 
   const handleEnginePause = useCallback(() => {
@@ -461,12 +456,10 @@ export function MusicProvider({
       console.log(
         '[RADICAL PLAYBACK] Ignoring pause event while playback is requested.'
       );
-      setIsLoading(true);
       return;
     }
 
     setIsPlaying(false);
-    setIsLoading(false);
   }, []);
 
   const handlePositionChange = useCallback((seconds: number) => {
@@ -474,7 +467,6 @@ export function MusicProvider({
 
     if (seconds > 0 && playbackRequestedRef.current) {
       setIsPlaying(true);
-      setIsLoading(false);
     }
   }, []);
 
@@ -491,15 +483,11 @@ export function MusicProvider({
     if (requestAlreadyActive && isPlaying) {
       setPlaybackRequest(false);
       setIsPlaying(false);
-      setIsLoading(false);
-
       console.log('[RADICAL PLAYBACK] Pause requested.');
       return;
     }
 
     setPlaybackRequest(true);
-    setIsLoading(true);
-
     if (requestAlreadyActive) {
       console.log(
         '[RADICAL PLAYBACK] Retrying native playback for selected track.'
@@ -523,7 +511,7 @@ export function MusicProvider({
 
       if (!playbackRequestedRef.current) {
         setPlaybackRequest(true);
-        setIsLoading(true);
+        setIsPlaying(true);
       }
 
       return;
@@ -697,8 +685,6 @@ export function MusicProvider({
 
     setPlaybackRequest(false);
     setIsPlaying(false);
-    setIsLoading(false);
-
     engineRef.current?.pause();
     engineRef.current?.seekTo(0);
     setCurrentTime(0);
@@ -718,19 +704,7 @@ export function MusicProvider({
     currentTime,
   });
 
-  notificationHandlersRef.current = {
-    togglePlayback,
-    setPlaybackRequest,
-    playNext,
-    playPrevious,
-    seekTo,
-    stopFromNotification,
-    currentTime,
-  };
-
-  useEffect(() => {
-    let mounted = true;
-
+  const keepNotificationControls = useCallback(() =>
     Promise.all([
       PlaybackNotificationManager.enableControl('play', true),
       PlaybackNotificationManager.enableControl('pause', true),
@@ -740,7 +714,33 @@ export function MusicProvider({
       PlaybackNotificationManager.enableControl('seekTo', true),
       PlaybackNotificationManager.enableControl('skipForward', true),
       PlaybackNotificationManager.enableControl('skipBackward', true),
-    ]).catch((error) => {
+    ]),
+  []);
+
+  useEffect(() => {
+    notificationHandlersRef.current = {
+      togglePlayback,
+      setPlaybackRequest,
+      playNext,
+      playPrevious,
+      seekTo,
+      stopFromNotification,
+      currentTime,
+    };
+  }, [
+    togglePlayback,
+    setPlaybackRequest,
+    playNext,
+    playPrevious,
+    seekTo,
+    stopFromNotification,
+    currentTime,
+  ]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    keepNotificationControls().catch((error) => {
       if (mounted) {
         console.warn(
           '[RADICAL NOTIFICATION] Could not enable controls:',
@@ -760,7 +760,7 @@ export function MusicProvider({
       PlaybackNotificationManager.addEventListener(
         'playbackNotificationPause',
         () => {
-          notificationHandlersRef.current.setPlaybackRequest(false);
+          notificationHandlersRef.current.togglePlayback();
         }
       ),
 
@@ -824,7 +824,7 @@ export function MusicProvider({
         subscription?.remove();
       });
     };
-  }, []);
+  }, [keepNotificationControls]);
 
   const notificationTimeBucket = Math.floor(currentTime / 5) * 5;
 
@@ -834,24 +834,25 @@ export function MusicProvider({
       return;
     }
 
-    PlaybackNotificationManager.show({
-      title: currentTrack.title,
+    keepNotificationControls()
+      .then(() => PlaybackNotificationManager.show({
+      title: notificationTitle(currentTrack.title),
       artist: currentTrack.artist || 'Unknown artist',
       album: currentTrack.album || '',
       duration: currentTrack.duration,
       elapsedTime: notificationTimeBucket,
       speed: isPlaying ? 1 : 0,
-      // Keep the media session in 'playing' state so Android keeps
-      // routing Bluetooth media buttons to this app even while paused.
-      state: 'playing',
+       state: isPlaying ? 'playing' : 'paused',
       skipInterval: 15,
-    }).catch((error) => {
-      console.warn('[RADICAL NOTIFICATION] Could not update notification:', error);
-    });
+      }))
+      .catch((error) => {
+        console.warn('[RADICAL NOTIFICATION] Could not update notification:', error);
+      });
   }, [
     currentTrack,
     isPlaying,
     notificationTimeBucket,
+    keepNotificationControls,
   ]);
 
   const value = useMemo<MusicContextValue>(() => ({

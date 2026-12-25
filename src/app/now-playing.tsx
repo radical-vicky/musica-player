@@ -1,4 +1,7 @@
-﻿import React, { useCallback } from 'react';
+﻿import { Ionicons } from "@expo/vector-icons";
+import Slider from "@react-native-community/slider";
+import { router } from "expo-router";
+import { useCallback, useEffect } from "react";
 import {
   Image,
   Pressable,
@@ -8,24 +11,22 @@ import {
   Text,
   View,
   useWindowDimensions,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import Slider from '@react-native-community/slider';
-import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { goBack } from '../utils/navigation';
-import BottomNavigation from '../components/BottomNavigation';
-import { useMusic } from '../providers/MusicProvider';
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import BottomNavigation from "../components/BottomNavigation";
+import { useMusic } from "../providers/MusicProvider";
+import { goBack } from "../utils/navigation";
+import { colors, layout } from "../theme";
 
 const formatTime = (seconds: number) => {
   const safeSeconds = Math.max(0, Math.floor(seconds || 0));
   const minutes = Math.floor(safeSeconds / 60);
   const remaining = safeSeconds % 60;
 
-  return `${minutes}:${String(remaining).padStart(2, '0')}`;
+  return `${minutes}:${String(remaining).padStart(2, "0")}`;
 };
 
-const HEADPHONES_ART = require('../../assets/images/headphones.png');
+const HEADPHONES_ART = require("../../assets/images/headphones.png");
 
 export default function NowPlayingScreen() {
   const { width, height } = useWindowDimensions();
@@ -33,6 +34,7 @@ export default function NowPlayingScreen() {
   const {
     currentTrack,
     isPlaying,
+    isLoading,
     currentTime,
     duration,
     shuffle,
@@ -48,30 +50,36 @@ export default function NowPlayingScreen() {
   } = useMusic();
 
   const handleBack = useCallback(() => {
-    goBack('/home');
+    goBack("/home");
   }, []);
 
   const handleOpenQueue = useCallback(() => {
-    router.push('/queue');
+    router.push("/queue");
   }, []);
 
   const handleOpenEqualizer = useCallback(() => {
-    router.push('/equalizer');
+    router.push("/equalizer");
+  }, []);
+
+  useEffect(() => {
+    // Warm the two destinations while the user listens so the first tap is fast.
+    router.prefetch("/queue");
+    router.prefetch("/equalizer");
   }, []);
 
   const handleBrowse = useCallback(() => {
-    router.push('/all-songs');
+    router.push("/all-songs");
   }, []);
 
   const artworkSize = Math.min(
     Math.max(width - 56, 220),
     Math.max(height * 0.42, 220),
-    360
+    360,
   );
 
   if (!currentTrack) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
         <StatusBar barStyle="light-content" />
 
         <View style={styles.empty}>
@@ -100,8 +108,7 @@ export default function NowPlayingScreen() {
             <Text style={styles.browseText}>Browse Music</Text>
           </Pressable>
         </View>
-
-        <BottomNavigation activeTab="songs" />
+        <BottomNavigation />
       </SafeAreaView>
     );
   }
@@ -110,7 +117,7 @@ export default function NowPlayingScreen() {
   const progressDuration = duration > 0 ? duration : currentTrack.duration;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <StatusBar barStyle="light-content" />
 
       <ScrollView
@@ -140,23 +147,30 @@ export default function NowPlayingScreen() {
             <Pressable
               onPress={handleOpenQueue}
               hitSlop={12}
-              style={styles.headerButton}
+              style={({ pressed }) => [
+                styles.headerButton,
+                pressed && styles.headerButtonPressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Open Up Next queue"
               unstable_pressDelay={0}
             >
-              <Ionicons name="albums-outline" size={23} color="#FFFFFF" />
+              <Ionicons name="list-outline" size={23} color="#FFFFFF" />
             </Pressable>
 
             <Pressable
               onPress={handleOpenEqualizer}
               hitSlop={12}
-              style={[styles.headerButton, styles.eqButton]}
+              style={({ pressed }) => [
+                styles.headerButton,
+                styles.eqButton,
+                pressed && styles.headerButtonPressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Open equalizer"
               unstable_pressDelay={0}
             >
-              <Ionicons name="options-outline" size={24} color="#FF9900" />
+              <Ionicons name="pulse-outline" size={24} color="#FF9900" />
             </Pressable>
           </View>
         </View>
@@ -187,7 +201,7 @@ export default function NowPlayingScreen() {
             </Text>
 
             <Text numberOfLines={1} style={styles.trackArtist}>
-              {currentTrack.artist || 'Unknown Artist'}
+              {currentTrack.artist || "Unknown Artist"}
             </Text>
           </View>
 
@@ -197,14 +211,14 @@ export default function NowPlayingScreen() {
             style={styles.favoriteButton}
             accessibilityRole="button"
             accessibilityLabel={
-              favorite ? 'Remove from favourites' : 'Add to favourites'
+              favorite ? "Remove from favourites" : "Add to favourites"
             }
             unstable_pressDelay={0}
           >
             <Ionicons
-              name={favorite ? 'heart' : 'heart-outline'}
+              name={favorite ? "heart" : "heart-outline"}
               size={26}
-              color={favorite ? '#FF9900' : '#999999'}
+              color={favorite ? "#FF9900" : "#999999"}
             />
           </Pressable>
         </View>
@@ -239,7 +253,7 @@ export default function NowPlayingScreen() {
             <Ionicons
               name="shuffle"
               size={23}
-              color={shuffle ? '#FF9900' : '#888888'}
+              color={shuffle ? "#FF9900" : "#888888"}
             />
           </Pressable>
 
@@ -258,11 +272,12 @@ export default function NowPlayingScreen() {
             onPress={togglePlayback}
             style={styles.playButton}
             accessibilityRole="button"
-            accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+            accessibilityLabel={isLoading ? "Loading track" : isPlaying ? "Pause" : "Play"}
+            accessibilityState={{ busy: isLoading }}
             unstable_pressDelay={0}
           >
             <Ionicons
-              name={isPlaying ? 'pause' : 'play'}
+              name={isLoading ? "ellipse" : isPlaying ? "pause" : "play"}
               size={33}
               color="#080808"
             />
@@ -290,24 +305,19 @@ export default function NowPlayingScreen() {
             <Ionicons
               name="repeat"
               size={23}
-              color={repeat === 'off' ? '#888888' : '#FF9900'}
+              color={repeat === "off" ? "#888888" : "#FF9900"}
             />
 
-            {repeat === 'one' && <Text style={styles.repeatOne}>1</Text>}
+            {repeat === "one" && <Text style={styles.repeatOne}>1</Text>}
           </Pressable>
         </View>
 
         <View style={styles.bottomInfo}>
-          <Ionicons
-            name="phone-portrait-outline"
-            size={15}
-            color="#666666"
-          />
+          <Ionicons name="phone-portrait-outline" size={15} color="#666666" />
           <Text style={styles.bottomInfoText}>Playing from your device</Text>
         </View>
       </ScrollView>
-
-      <BottomNavigation activeTab="songs" />
+      <BottomNavigation />
     </SafeAreaView>
   );
 }
@@ -315,71 +325,76 @@ export default function NowPlayingScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: colors.background,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 25,
+    paddingHorizontal: 22,
     paddingBottom: 12,
   },
   header: {
     height: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
   },
   headerButton: {
     width: 38,
     height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerButtonPressed: {
+    opacity: 0.55,
+    backgroundColor: colors.accentSoft,
+    borderRadius: layout.radiusSmall,
   },
   eqButton: {
     marginLeft: 4,
   },
   headerCenter: {
-    alignItems: 'center',
+    alignItems: "center",
   },
   headerEyebrow: {
-    color: '#FF9900',
+    color: colors.accent,
     fontSize: 8,
-    fontWeight: '900',
+    fontWeight: "900",
     letterSpacing: 2,
   },
   headerLabel: {
-    color: '#FFFFFF',
+    color: colors.text,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1.5,
     marginTop: 4,
   },
   artworkStage: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: 12,
   },
   artwork: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#050505',
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#050505",
   },
   artworkImage: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   trackDetails: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginTop: 12,
   },
   trackText: {
@@ -387,121 +402,121 @@ const styles = StyleSheet.create({
     marginRight: 15,
   },
   trackTitle: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 21,
-    fontWeight: '900',
+    fontWeight: "900",
   },
   trackArtist: {
-    color: '#999999',
+    color: colors.muted,
     fontSize: 13,
     marginTop: 7,
   },
   favoriteButton: {
     width: 40,
     height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   progressSection: {
     marginTop: 20,
   },
   slider: {
-    width: '100%',
+    width: "100%",
     height: 34,
     marginHorizontal: 0,
   },
   timeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
     marginTop: 1,
   },
   timeText: {
-    color: '#888888',
+    color: "#888888",
     fontSize: 10,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
   controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginTop: 24,
     marginBottom: 13,
   },
   sideControl: {
     width: 34,
     height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
   },
   skipControl: {
     width: 42,
     height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   playButton: {
     width: 70,
     height: 70,
     borderRadius: 35,
-    backgroundColor: '#FF9900',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
   },
   repeatOne: {
-    position: 'absolute',
-    color: '#FF9900',
+    position: "absolute",
+    color: "#FF9900",
     fontSize: 8,
-    fontWeight: '900',
+    fontWeight: "900",
     top: 22,
     right: 7,
   },
   bottomInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 7,
     paddingVertical: 12,
   },
   bottomInfoText: {
-    color: '#666666',
+    color: "#666666",
     fontSize: 10,
   },
   empty: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 30,
-    backgroundColor: '#050505',
+    backgroundColor: "#050505",
   },
   backButton: {
-    position: 'absolute',
+    position: "absolute",
     top: 15,
     left: 20,
   },
   emptyTitle: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 20,
-    fontWeight: '900',
+    fontWeight: "900",
     marginTop: 18,
   },
   emptySubtitle: {
-    color: '#888888',
+    color: "#888888",
     fontSize: 12,
     lineHeight: 19,
-    textAlign: 'center',
+    textAlign: "center",
     marginTop: 9,
   },
   browseButton: {
-    backgroundColor: '#FF9900',
-    borderRadius: 25,
+    backgroundColor: "#FF9900",
+     borderRadius: layout.radius,
     paddingHorizontal: 25,
     paddingVertical: 13,
     marginTop: 22,
   },
   browseText: {
-    color: '#080808',
+    color: "#080808",
     fontSize: 13,
-    fontWeight: '900',
+    fontWeight: "900",
   },
 });

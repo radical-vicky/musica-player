@@ -21,6 +21,7 @@ export const EQUALIZER_FREQUENCIES = [
 
 export const EQUALIZER_PRESETS = [
   'Normal',
+  'Custom',
   'Bass Boost',
   'Rock',
   'Pop',
@@ -98,6 +99,7 @@ const DEFAULT_SETTINGS: EqualizerSettings = {
 
 const PRESET_VALUES: Record<EqualizerPreset, number[]> = {
   Normal: [0, 0, 0, 0, 0, 0, 0],
+  Custom: [0, 0, 0, 0, 0, 0, 0],
   'Bass Boost': [2, 1, 0, 0, 0, 0.5, 0.5],
   Rock: [4, 2, -1, 1, 2, 3, 3],
   Pop: [0, 2, 2, 3, 2, 1, 0],
@@ -201,9 +203,13 @@ export function EqualizerProvider({
   useEffect(() => {
     if (!loaded.current) return;
 
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settings)).catch(
-      (error) => console.warn('Could not save equalizer settings:', error)
-    );
+    const saveTimer = setTimeout(() => {
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settings)).catch(
+        (error) => console.warn('Could not save equalizer settings:', error)
+      );
+    }, 180);
+
+    return () => clearTimeout(saveTimer);
   }, [settings]);
 
   const setEnabled = useCallback((value: boolean) => {
@@ -211,6 +217,11 @@ export function EqualizerProvider({
   }, []);
 
   const setPreset = useCallback((preset: EqualizerPreset) => {
+    if (preset === 'Custom') {
+      setSettings((previous) => ({ ...previous, preset: 'Custom' }));
+      return;
+    }
+
     setSettings((previous) => ({
       ...previous,
       preset,
@@ -226,26 +237,27 @@ export function EqualizerProvider({
       const bands = [...previous.bands];
       bands[index] = clamp(value, -12, 12);
 
-      return { ...previous, bands, preset: 'Normal' };
+      return { ...previous, bands, preset: 'Custom' };
     });
   }, []);
 
   const setBassBoost = useCallback((value: boolean) => {
-    setSettings((previous) => ({ ...previous, bassBoost: value }));
+    setSettings((previous) => ({ ...previous, bassBoost: value, preset: 'Custom' }));
   }, []);
 
   const setClarity = useCallback((value: boolean) => {
-    setSettings((previous) => ({ ...previous, clarity: value }));
+    setSettings((previous) => ({ ...previous, clarity: value, preset: 'Custom' }));
   }, []);
 
   const setSpatial = useCallback((value: boolean) => {
-    setSettings((previous) => ({ ...previous, spatial: value }));
+    setSettings((previous) => ({ ...previous, spatial: value, preset: 'Custom' }));
   }, []);
 
   const setBassBoostAmount = useCallback((value: number) => {
     setSettings((previous) => ({
       ...previous,
       bassBoostAmount: clamp(value, 0, 100),
+      preset: 'Custom',
     }));
   }, []);
 
@@ -253,6 +265,7 @@ export function EqualizerProvider({
     setSettings((previous) => ({
       ...previous,
       clarityAmount: clamp(value, 0, 100),
+      preset: 'Custom',
     }));
   }, []);
 
@@ -260,17 +273,19 @@ export function EqualizerProvider({
     setSettings((previous) => ({
       ...previous,
       spatialAmount: clamp(value, 0, 100),
+      preset: 'Custom',
     }));
   }, []);
 
   const setRoomEffect = useCallback((value: RoomEffect) => {
-    setSettings((previous) => ({ ...previous, roomEffect: value }));
+    setSettings((previous) => ({ ...previous, roomEffect: value, preset: 'Custom' }));
   }, []);
 
   const setRoomAmount = useCallback((value: number) => {
     setSettings((previous) => ({
       ...previous,
       roomAmount: clamp(value, 0, 100),
+      preset: 'Custom',
     }));
   }, []);
 

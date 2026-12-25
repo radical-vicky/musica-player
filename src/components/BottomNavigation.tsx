@@ -7,11 +7,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { colors } from '../theme';
 
 export type MainTab = 'home' | 'songs' | 'playlists' | 'favourites' | 'settings';
 
 type Props = {
-  activeTab: MainTab;
+  activeTab?: MainTab;
 };
 
 const tabs = [
@@ -61,7 +62,10 @@ export default function BottomNavigation({ activeTab }: Props) {
         return (
           <Pressable
             key={tab.key}
-            style={styles.item}
+            style={({ pressed }) => [
+              styles.item,
+              pressed && styles.itemPressed,
+            ]}
             onPress={() => {
               if (!active) {
                 router.replace(tab.route);
@@ -74,7 +78,7 @@ export default function BottomNavigation({ activeTab }: Props) {
             <Ionicons
               name={active ? tab.activeIcon : tab.icon}
               size={21}
-              color={active ? '#FF9900' : '#888888'}
+               color={active ? colors.accent : colors.subtle}
             />
             <Text style={[styles.label, active && styles.activeLabel]}>
               {tab.label}
@@ -88,13 +92,14 @@ export default function BottomNavigation({ activeTab }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    height: 62,
+    height: 72,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
     borderTopWidth: 1,
-    borderTopColor: '#222222',
-    backgroundColor: '#050505',
+    borderTopColor: colors.border,
+    backgroundColor: 'rgba(7,10,15,0.96)',
+    paddingTop: 6,
   },
   item: {
     flex: 1,
@@ -103,13 +108,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
+  itemPressed: {
+    opacity: 0.55,
+    backgroundColor: colors.accentSoft,
+  },
   label: {
-    color: '#888888',
+     color: colors.subtle,
     fontSize: 9,
     fontWeight: '500',
   },
   activeLabel: {
-    color: '#FF9900',
+     color: colors.accent,
     fontWeight: '800',
   },
 });

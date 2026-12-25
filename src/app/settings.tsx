@@ -2,6 +2,7 @@
 import {
   Alert,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Switch,
@@ -15,6 +16,7 @@ import { router } from 'expo-router';
 import { goBack } from '../utils/navigation';
 import { useMusic } from '../providers/MusicProvider';
 import BottomNavigation from '../components/BottomNavigation';
+import { colors, layout } from '../theme';
 
 const SETTINGS_KEY = 'radical-player-settings-v1';
 
@@ -82,6 +84,12 @@ export default function SettingsScreen() {
         <View style={{ width: 25 }} />
       </View>
 
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>MUSIC LIBRARY</Text>
 
@@ -112,7 +120,7 @@ export default function SettingsScreen() {
           unstable_pressDelay={0}
         >
           <View style={styles.settingIcon}>
-            <Ionicons name="options-outline" size={21} color="#FF9900" />
+            <Ionicons name="pulse-outline" size={21} color="#FF9900" />
           </View>
 
           <View style={styles.settingText}>
@@ -185,6 +193,7 @@ export default function SettingsScreen() {
         <Text style={styles.footerTitle}>RADICAL PLAYER</Text>
         <Text style={styles.footerSubtitle}>Your music. Your space.</Text>
       </View>
+      </ScrollView>
 
       <BottomNavigation activeTab="settings" />
     </SafeAreaView>
@@ -192,7 +201,9 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#050505' },
+  safe: { flex: 1, backgroundColor: colors.background },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: layout.bottomInset },
   header: {
     height: 62,
     paddingHorizontal: 22,
@@ -200,10 +211,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  heading: { color: '#FFFFFF', fontSize: 21, fontWeight: '900' },
-  section: { marginTop: 27, paddingHorizontal: 21 },
+  heading: { color: colors.text, fontSize: 23, fontWeight: '900' },
+  section: { marginTop: 22, paddingHorizontal: layout.screenPadding },
   sectionTitle: {
-    color: '#FF9900',
+    color: colors.accent,
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 1.8,
@@ -214,19 +225,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#1B1B1B',
+    borderBottomColor: colors.border,
   },
   settingIcon: {
     width: 39,
     height: 39,
-    borderRadius: 11,
-    backgroundColor: '#171717',
+    borderRadius: layout.radiusSmall,
+    backgroundColor: colors.glass,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   settingText: { flex: 1, marginLeft: 12, marginRight: 8 },
-  settingTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-  settingSubtitle: { color: '#858585', fontSize: 10, marginTop: 5 },
+  settingTitle: { color: colors.text, fontSize: 13, fontWeight: '800' },
+  settingSubtitle: { color: colors.muted, fontSize: 10, marginTop: 5 },
   footer: { alignItems: 'center', marginTop: 'auto', paddingVertical: 35 },
   footerTitle: {
     color: '#777777',

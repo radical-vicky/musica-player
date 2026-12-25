@@ -20,6 +20,7 @@ type AudioContextLike = {
   createChannelSplitter: (numberOfOutputs?: number) => any;
   createChannelMerger: (numberOfInputs?: number) => any;
   createConvolver: () => any;
+  createWaveShaper: () => any;
   createBuffer: (
     channels: number,
     length: number,
@@ -31,8 +32,6 @@ const FREQUENCIES = [60, 150, 400, 1000, 2400, 6000, 14000];
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
-
-const dbToLinear = (db: number) => Math.pow(10, db / 20);
 
 type RoomProfile = {
   decay: number;
@@ -113,6 +112,32 @@ export function createEqualizerAudioGraph(
   const sideToRight = context.createGain();
 
   const output = context.createGain();
+  const limiter = context.createWaveShaper();
+
+  // Keep normal music below unity, but smoothly tame occasional peaks caused
+  // by EQ boosts instead of hard-clipping them into clicks and crackles.
+  const limiterCurve = new Float32Array(1025);
+  const limiterThreshold = 0.82;
+  const limiterScale = Math.tanh(1.5);
+  for (let index = 0; index < limiterCurve.length; index += 1) {
+    const input = (index / (limiterCurve.length - 1)) * 2 - 1;
+    const magnitude = Math.abs(input);
+    const sign = input < 0 ? -1 : 1;
+    const limitedMagnitude =
+      magnitude <= limiterThreshold
+        ? magnitude
+        : limiterThreshold +
+          (1 - limiterThreshold) *
+            (Math.tanh(
+              ((magnitude - limiterThreshold) / (1 - limiterThreshold)) * 1.5
+            ) /
+              limiterScale);
+    limiterCurve[index] = limitedMagnitude * sign;
+  }
+  limiter.curve = limiterCurve;
+  // Oversampling doubles DSP work. The curve is deliberately gentle enough
+  // to remain clean at the native sample rate on mobile devices.
+  limiter.oversample = 'none';
 
   source.connect(subBass);
   subBass.connect(bassPunch);
@@ -126,10 +151,6 @@ export function createEqualizerAudioGraph(
 
   lastFilter.connect(dryGain);
   dryGain.connect(splitter);
-
-  lastFilter.connect(convolver);
-  convolver.connect(wetGain);
-  wetGain.connect(splitter);
 
   splitter.connect(leftToMid, 0);
   splitter.connect(rightToMid, 1);
@@ -159,7 +180,8 @@ export function createEqualizerAudioGraph(
   sideToLeft.connect(merger, 0, 0);
   sideToRight.connect(merger, 0, 1);
 
-  merger.connect(output);
+  merger.connect(limiter);
+  limiter.connect(output);
   output.connect(context.destination);
 
   const impulseCache = new Map<string, AudioBufferLike>();
@@ -202,6 +224,7 @@ export function createEqualizerAudioGraph(
   };
 
   let currentRoom = '';
+  let roomPathConnected = false;
 
   const update = (settings: EqualizerSettings) => {
     const active = settings.enabled;
@@ -268,6 +291,20 @@ export function createEqualizerAudioGraph(
 
       try {
         convolver.buffer = createImpulse(roomName);
+
+        if (roomName !== 'Off' && !roomPathConnected) {
+          lastFilter.connect(convolver);
+          convolver.connect(wetGain);
+          wetGain.connect(splitter);
+          roomPathConnected = true;
+        } else if (roomName === 'Off' && roomPathConnected) {
+          // Do not leave an inactive convolver in the live audio graph. It is
+          // one of the most expensive nodes on mobile CPUs.
+          convolver.disconnect();
+          wetGain.disconnect();
+          convolver.buffer = null;
+          roomPathConnected = false;
+        }
       } catch (error) {
         console.warn('[RADICAL REVERB] Could not create impulse:', error);
         convolver.buffer = null;
@@ -282,21 +319,9 @@ export function createEqualizerAudioGraph(
     wetGain.gain.value = wetLevel;
     dryGain.gain.value = 1;
 
-    const maximumBandBoost = Math.max(0, ...gains);
-
-    const enhancementBoost =
-      (active && settings.bassBoost ? bassAmount * 3.5 : 0) +
-      (active && settings.clarity ? clarityAmount * 2 : 0);
-
-    const estimatedBoost =
-      maximumBandBoost + enhancementBoost + wetLevel * 4;
-
-    const headroomDb =
-      active && estimatedBoost > 2
-        ? Math.min(8, (estimatedBoost - 2) * 0.45)
-        : 0;
-
-    output.gain.value = dbToLinear(-headroomDb);
+    // The soft limiter above preserves perceived loudness while preventing
+    // boosted bass and charging-related route changes from hard-clipping.
+    output.gain.value = 1;
   };
 
   update(initialSettings);
@@ -311,7 +336,6 @@ export function createEqualizerAudioGraph(
       disposed = true;
 
       const nodes = [
-        source,
         subBass,
         bassPunch,
         ...filters,
@@ -328,6 +352,7 @@ export function createEqualizerAudioGraph(
         sideBus,
         sideToLeft,
         sideToRight,
+        limiter,
         output,
       ];
 
@@ -336,6 +361,12 @@ export function createEqualizerAudioGraph(
           node.disconnect();
         } catch {}
       });
+
+      // A MediaElementAudioSourceNode can outlive the graph during a track
+      // swap. Disconnect it too so an old graph cannot keep producing a click.
+      try {
+        source.disconnect();
+      } catch {}
 
       /*
        * Drop the impulse response buffer so the native convolver can
