@@ -7,6 +7,7 @@
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import {
   AudioContext,
   AudioBufferSourceNode,
@@ -24,6 +25,7 @@ export type AudioEngineHandle = {
   play: () => void;
   pause: () => void;
   seekTo: (seconds: number) => void;
+  preload: (uri: string) => void;
 };
 
 export type AudioEngineProps = {
@@ -41,51 +43,6 @@ export type AudioEngineProps = {
   onPlaying?: () => void;
   onError?: (error: Error) => void;
 };
-
-/* ---------------- file → ArrayBuffer ---------------- */
-
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binaryString =
-    typeof atob === 'function'
-      ? atob(base64)
-      : (() => {
-          const chars =
-            'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-          let output = '';
-          let buffer = 0;
-          let bits = 0;
-          for (let i = 0; i < base64.length; i += 1) {
-            const c = base64.charAt(i);
-            if (c === '=') break;
-            const idx = chars.indexOf(c);
-            if (idx < 0) continue;
-            buffer = (buffer << 6) | idx;
-            bits += 6;
-            if (bits >= 8) {
-              bits -= 8;
-              output += String.fromCharCode((buffer >> bits) & 0xff);
-            }
-          }
-          return output;
-        })();
-
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i += 1) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
-
-async function readFileAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const FileSystem = require('expo-file-system/legacy');
-  const normalized = uri.startsWith('file://') ? uri : `file://${uri}`;
-  const base64 = await FileSystem.readAsStringAsync(normalized, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  return base64ToArrayBuffer(base64);
-}
 
 /* ---------------- component ---------------- */
 
@@ -113,6 +70,9 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     const bufferRef = useRef<AudioBuffer | null>(null);
 
     const preloadCacheRef = useRef<Map<string, AudioBuffer>>(new Map());
+    const inflightDecodeRef = useRef<Map<string, Promise<AudioBuffer>>>(
+      new Map()
+    );
     const preloadingRef = useRef<Set<string>>(new Set());
 
     const offsetAtStartRef = useRef(0);
@@ -167,10 +127,47 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           options: ['allowAirPlay', 'allowBluetoothA2DP'],
         },
       });
+
+      AudioManager.observeAudioInterruptions('gainTransientMayDuck');
+      AudioManager.activelyReclaimSession(true);
+
       void AudioManager.setAudioSessionActivity(true).catch((error) => {
         console.warn('[RADICAL ENGINE] Audio session unavailable:', error);
       });
-    }, []);
+
+      const appStateSubscription = AppState.addEventListener(
+        'change',
+        (nextState) => {
+          if (!playingRef.current) return;
+
+          void AudioManager.setAudioSessionActivity(true).catch((error) => {
+            console.warn(
+              '[RADICAL ENGINE] Could not restore audio session:',
+              error
+            );
+          });
+
+          if (
+            nextState === 'active' &&
+            String(audioContext.state) === 'suspended'
+          ) {
+            void audioContext.resume().catch((error) => {
+              console.warn(
+                '[RADICAL ENGINE] Could not resume audio context:',
+                error
+              );
+            });
+          }
+        }
+      );
+
+      return () => {
+        appStateSubscription.remove();
+        AudioManager.activelyReclaimSession(false);
+        AudioManager.observeAudioInterruptions(false);
+        void AudioManager.setAudioSessionActivity(false).catch(() => {});
+      };
+    }, [audioContext]);
 
     const disposeGraph = useCallback(() => {
       try {
@@ -205,16 +202,65 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     /* ---------------- decode helper ---------------- */
 
     const decodeUri = useCallback(
-      async (uri: string): Promise<AudioBuffer> => {
-        if (!uri) throw new Error('Empty audio source.');
+      (uri: string): Promise<AudioBuffer> => {
+        if (!uri) {
+          return Promise.reject(new Error('Empty audio source.'));
+        }
 
         const cached = preloadCacheRef.current.get(uri);
-        if (cached) return cached;
 
-        const arrayBuffer = await readFileAsArrayBuffer(uri);
-        const decoded = await audioContext.decodeAudioData(arrayBuffer);
-        preloadCacheRef.current.set(uri, decoded);
-        return decoded;
+        if (cached) {
+          preloadCacheRef.current.delete(uri);
+          preloadCacheRef.current.set(uri, cached);
+          return Promise.resolve(cached);
+        }
+
+        const existing = inflightDecodeRef.current.get(uri);
+        if (existing) return existing;
+
+        const task = (async () => {
+          const startedAt = Date.now();
+
+          const normalized = /^(file|content):\/\//i.test(uri)
+            ? uri
+            : `file://${uri}`;
+
+          const decoded = await audioContext.decodeAudioData(normalized);
+
+          preloadCacheRef.current.delete(uri);
+          preloadCacheRef.current.set(uri, decoded);
+
+          while (preloadCacheRef.current.size > 3) {
+            const oldest = preloadCacheRef.current.keys().next().value;
+            if (oldest === undefined) break;
+            preloadCacheRef.current.delete(oldest);
+          }
+
+          console.log(
+            '[RADICAL ENGINE] Decode completed:',
+            Math.round(Date.now() - startedAt),
+            'ms'
+          );
+
+          return decoded;
+        })();
+
+        inflightDecodeRef.current.set(uri, task);
+
+        void task.then(
+          () => {
+            if (inflightDecodeRef.current.get(uri) === task) {
+              inflightDecodeRef.current.delete(uri);
+            }
+          },
+          () => {
+            if (inflightDecodeRef.current.get(uri) === task) {
+              inflightDecodeRef.current.delete(uri);
+            }
+          }
+        );
+
+        return task;
       },
       [audioContext]
     );
@@ -339,6 +385,10 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           callbacksRef.current.onLoad?.();
         } catch (error) {
           if (mySourceId !== sourceIdRef.current) return;
+          stopCurrentSource();
+          disposeGraph();
+          bufferRef.current = null;
+          playingRef.current = false;
           console.error('[RADICAL ENGINE] Load/decode failed:', error);
           callbacksRef.current.onError?.(
             error instanceof Error
@@ -347,7 +397,7 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           );
         }
       },
-      [audioContext, decodeUri]
+      [audioContext, decodeUri, disposeGraph, stopCurrentSource]
     );
 
     /* ---------------- position timer ---------------- */
@@ -363,22 +413,25 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     /* ---------------- source change ---------------- */
 
     useEffect(() => {
-      stopCurrentSource();
-      disposeGraph();
       setReadySource(null);
-      bufferRef.current = null;
-      durationRef.current = 0;
-      offsetAtStartRef.current = 0;
-      playingRef.current = false;
       readyRef.current = false;
 
       if (!source) {
+        stopCurrentSource();
+        disposeGraph();
+        bufferRef.current = null;
+        durationRef.current = 0;
+        offsetAtStartRef.current = 0;
+        playingRef.current = false;
         return;
       }
 
+      // Keep the current node alive while the next file decodes. Once the
+      // new buffer is ready, startCurrentSource() swaps the graph atomically
+      // enough to avoid a gap or audible click between songs.
       console.log('[RADICAL ENGINE] Loading new audio source:', source);
       void loadSource(source);
-    }, [source, trackId, loadSource, stopCurrentSource, disposeGraph]);
+    }, [source, loadSource, stopCurrentSource, disposeGraph]);
 
     /* ---------------- shouldPlay ---------------- */
 
@@ -438,11 +491,14 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     /* ---------------- unmount ---------------- */
 
     useEffect(() => {
+      const preloadCache = preloadCacheRef.current;
+      const preloading = preloadingRef.current;
+
       return () => {
         stopCurrentSource();
         disposeGraph();
-        preloadCacheRef.current.clear();
-        preloadingRef.current.clear();
+        preloadCache.clear();
+        preloading.clear();
         if (String(audioContext.state) !== 'closed') {
           void audioContext.close().catch(() => {});
         }
@@ -454,6 +510,27 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     useImperativeHandle(
       forwardedRef,
       () => ({
+        preload: (uri: string) => {
+          if (!uri) return;
+
+          if (preloadCacheRef.current.has(uri)) return;
+          if (preloadingRef.current.has(uri)) return;
+
+          preloadingRef.current.add(uri);
+
+          console.log('[RADICAL ENGINE] Manual preload started:', uri);
+
+          void decodeUri(uri)
+            .then(() => {
+              console.log('[RADICAL ENGINE] Manual preload ready:', uri);
+            })
+            .catch((error) => {
+              console.warn('[RADICAL ENGINE] Manual preload failed:', error);
+            })
+            .finally(() => {
+              preloadingRef.current.delete(uri);
+            });
+        },
         play: () => {
           if (!bufferRef.current) return;
           void startCurrentSource(offsetAtStartRef.current).catch((error) => {
@@ -487,7 +564,7 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           }
         },
       }),
-      [currentPosition, startCurrentSource, stopCurrentSource]
+      [currentPosition, startCurrentSource, stopCurrentSource, decodeUri]
     );
 
     return null;

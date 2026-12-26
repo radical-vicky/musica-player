@@ -44,7 +44,7 @@ const formatDuration = (seconds: number) => {
   return `${minutes}:${String(remaining).padStart(2, '0')}`;
 };
 
-const ROW_HEIGHT = 74;
+const ROW_HEIGHT = 86;
 
 export default function AllSongsScreen() {
   const {
@@ -58,6 +58,7 @@ export default function AllSongsScreen() {
     requestMusicPermission,
     scanMusic,
     playTrack,
+    preloadTrack,
     togglePlayback,
     toggleFavorite,
   } = useMusic();
@@ -135,7 +136,7 @@ export default function AllSongsScreen() {
 
       return (
         <Pressable
-          style={styles.songRow}
+          style={[styles.songRow, active && styles.songRowActive]}
           onPress={() => {
             void playTrack(item, filteredSongs);
           }}
@@ -152,7 +153,11 @@ export default function AllSongsScreen() {
           </View>
 
           <View style={styles.songInfo}>
-            <Text numberOfLines={1} style={[styles.songTitle, active && styles.activeTitle]}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.songTitle, active && styles.activeTitle]}
+            >
               {item.title}
             </Text>
             <Text numberOfLines={1} style={styles.songSubtitle}>
@@ -210,8 +215,27 @@ export default function AllSongsScreen() {
     ]
   );
 
-  const keyExtractor = useCallback(
-    (item: MusicTrack, index: number) => `${item.id}-${index}`,
+  const onVisibleSongsChanged = useCallback(
+      ({ viewableItems }: { viewableItems: { item: MusicTrack | null }[] }) => {
+      viewableItems.slice(0, 2).forEach(({ item }) => {
+        if (item) preloadTrack(item as MusicTrack);
+      });
+    },
+    [preloadTrack]
+  );
+
+  const songViewabilityConfig = useMemo(
+    () => ({ itemVisiblePercentThreshold: 50 }),
+    []
+  );
+  const keyExtractor = useCallback((item: MusicTrack, index: number) => `${item.id}:${index}`, []);
+
+  const getItemLayout = useCallback(
+    (_data: ArrayLike<MusicTrack> | null | undefined, index: number) => ({
+      length: ROW_HEIGHT,
+      offset: ROW_HEIGHT * index,
+      index,
+    }),
     []
   );
 
@@ -380,6 +404,10 @@ export default function AllSongsScreen() {
             style={styles.songList}
             keyExtractor={keyExtractor}
             renderItem={renderSong}
+            onViewableItemsChanged={onVisibleSongsChanged}
+            viewabilityConfig={songViewabilityConfig}
+            getItemLayout={getItemLayout}
+            removeClippedSubviews={false}
             initialNumToRender={12}
             maxToRenderPerBatch={12}
             windowSize={7}
@@ -485,12 +513,17 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: 15 },
   songList: { flex: 1 },
   songRow: {
-    minHeight: ROW_HEIGHT,
+    height: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: '#1D1D1D',
-    paddingVertical: 8,
+    borderBottomColor: '#202020',
+    paddingHorizontal: 5,
+    paddingVertical: 10,
+  },
+  songRowActive: {
+    backgroundColor: 'rgba(255,153,0,0.055)',
+    borderBottomColor: 'rgba(255,153,0,0.22)',
   },
   artwork: {
     width: 49,
@@ -503,11 +536,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  songInfo: { flex: 1, paddingRight: 8 },
-  songTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  songInfo: {
+    flex: 1,
+    flexBasis: 0,
+    width: 0,
+    minWidth: 0,
+    paddingRight: 8,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  songTitle: { color: '#FFFFFF', fontSize: 13, lineHeight: 18, includeFontPadding: false, fontWeight: '700', flexShrink: 1 },
   activeTitle: { color: '#FF9900' },
-  songSubtitle: { color: '#929292', fontSize: 10, marginTop: 5 },
-  actionButton: { width: 35, height: 42, alignItems: 'center', justifyContent: 'center' },
+  songSubtitle: { color: '#929292', fontSize: 10, lineHeight: 15, includeFontPadding: false, marginTop: 5 },
+  actionButton: { width: 39, height: 50, alignItems: 'center', justifyContent: 'center' },
   centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 25 },
   stateText: { color: '#999999', fontSize: 13, marginTop: 14 },
   emptyList: { flexGrow: 1, justifyContent: 'center' },
@@ -535,3 +576,6 @@ const styles = StyleSheet.create({
   },
   rescanText: { color: '#080808', fontSize: 13, fontWeight: '900' },
 });
+
+
+

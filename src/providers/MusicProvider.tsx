@@ -54,6 +54,7 @@ type MusicContextValue = {
   scanMusic: () => Promise<void>;
   requestMusicPermission: () => Promise<void>;
   playTrack: (track: MusicTrack, list?: MusicTrack[]) => Promise<void>;
+  preloadTrack: (track: MusicTrack) => void;
   togglePlayback: () => void;
   playNext: () => void;
   playPrevious: () => void;
@@ -276,6 +277,11 @@ export function MusicProvider({
       mounted = false;
     };
   }, [scanMusic]);
+
+  const preloadTrack = useCallback((track: MusicTrack) => {
+    if (!track?.uri) return;
+    engineRef.current?.preload(track.uri);
+  }, []);
 
   const playTrack = useCallback(async (
     track: MusicTrack,
@@ -891,6 +897,7 @@ export function MusicProvider({
     scanMusic,
     requestMusicPermission,
     playTrack,
+    preloadTrack,
     togglePlayback,
     playNext,
     playPrevious,
@@ -920,6 +927,7 @@ export function MusicProvider({
     scanMusic,
     requestMusicPermission,
     playTrack,
+    preloadTrack,
     togglePlayback,
     playNext,
     playPrevious,
@@ -968,3 +976,4 @@ export function useMusic() {
 
   return context;
 }
+
