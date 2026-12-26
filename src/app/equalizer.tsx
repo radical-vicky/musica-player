@@ -17,7 +17,6 @@ import { goBack } from '../utils/navigation';
 import {
   EQUALIZER_FREQUENCIES,
   EQUALIZER_PRESETS,
-  EqualizerPreset,
   useEqualizer,
 } from '../providers/EqualizerProvider';
 import { colors, layout } from '../theme';
@@ -197,7 +196,7 @@ export default function EqualizerScreen() {
             return (
               <Pressable
                 key={item}
-                onPress={() => setPreset(item as EqualizerPreset)}
+                onPress={() => setPreset(item)}
                 unstable_pressDelay={0}
                 style={({ pressed }) => [
                   styles.presetButton,
