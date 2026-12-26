@@ -58,7 +58,6 @@ export default function AllSongsScreen() {
     requestMusicPermission,
     scanMusic,
     playTrack,
-    preloadTrack,
     togglePlayback,
     toggleFavorite,
   } = useMusic();
@@ -215,19 +214,6 @@ export default function AllSongsScreen() {
     ]
   );
 
-  const onVisibleSongsChanged = useCallback(
-      ({ viewableItems }: { viewableItems: { item: MusicTrack | null }[] }) => {
-      viewableItems.slice(0, 2).forEach(({ item }) => {
-        if (item) preloadTrack(item as MusicTrack);
-      });
-    },
-    [preloadTrack]
-  );
-
-  const songViewabilityConfig = useMemo(
-    () => ({ itemVisiblePercentThreshold: 50 }),
-    []
-  );
   const keyExtractor = useCallback((item: MusicTrack, index: number) => `${item.id}:${index}`, []);
 
   const getItemLayout = useCallback(
@@ -404,8 +390,6 @@ export default function AllSongsScreen() {
             style={styles.songList}
             keyExtractor={keyExtractor}
             renderItem={renderSong}
-            onViewableItemsChanged={onVisibleSongsChanged}
-            viewabilityConfig={songViewabilityConfig}
             getItemLayout={getItemLayout}
             removeClippedSubviews={false}
             initialNumToRender={12}
@@ -576,6 +560,7 @@ const styles = StyleSheet.create({
   },
   rescanText: { color: '#080808', fontSize: 13, fontWeight: '900' },
 });
+
 
 
 

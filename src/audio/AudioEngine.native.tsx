@@ -7,7 +7,12 @@
   useRef,
   useState,
 } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from 'expo-audio';
 import {
   AudioContext,
   AudioBufferSourceNode,
@@ -25,7 +30,6 @@ export type AudioEngineHandle = {
   play: () => void;
   pause: () => void;
   seekTo: (seconds: number) => void;
-  preload: (uri: string) => void;
 };
 
 export type AudioEngineProps = {
@@ -46,7 +50,7 @@ export type AudioEngineProps = {
 
 /* ---------------- component ---------------- */
 
-export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
+const AudioGraphEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
   function AudioEngine(
     {
       source,
@@ -96,7 +100,6 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
       onPlaying,
       onError,
     });
-
     settingsRef.current = settings;
     shouldPlayRef.current = shouldPlay;
     callbacksRef.current = {
@@ -128,8 +131,10 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
         },
       });
 
-      AudioManager.observeAudioInterruptions('gainTransientMayDuck');
-      AudioManager.activelyReclaimSession(true);
+      // Keep normal media focus while the app is backgrounded. Aggressive
+      // session reclaiming can repeatedly interrupt the audio stream when
+      // Android switches between apps.
+      AudioManager.observeAudioInterruptions('gain');
 
       void AudioManager.setAudioSessionActivity(true).catch((error) => {
         console.warn('[RADICAL ENGINE] Audio session unavailable:', error);
@@ -140,17 +145,16 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
         (nextState) => {
           if (!playingRef.current) return;
 
-          void AudioManager.setAudioSessionActivity(true).catch((error) => {
-            console.warn(
-              '[RADICAL ENGINE] Could not restore audio session:',
-              error
-            );
-          });
-
           if (
             nextState === 'active' &&
             String(audioContext.state) === 'suspended'
           ) {
+            void AudioManager.setAudioSessionActivity(true).catch((error) => {
+              console.warn(
+                '[RADICAL ENGINE] Could not restore audio session:',
+                error
+              );
+            });
             void audioContext.resume().catch((error) => {
               console.warn(
                 '[RADICAL ENGINE] Could not resume audio context:',
@@ -163,7 +167,6 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
 
       return () => {
         appStateSubscription.remove();
-        AudioManager.activelyReclaimSession(false);
         AudioManager.observeAudioInterruptions(false);
         void AudioManager.setAudioSessionActivity(false).catch(() => {});
       };
@@ -268,10 +271,15 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     /* ---------------- background preload ---------------- */
 
     useEffect(() => {
+      // Never compete with the current track's decode. Concurrent native
+      // .m4a decodes can take minutes on some Android devices and cause
+      // audible dropouts when the app is backgrounded.
+      if (readySource !== source) return;
+      if (!shouldPlay) return;
       if (!nextSource) return;
       if (nextSource === source) return;
       if (preloadCacheRef.current.has(nextSource)) return;
-      if (preloadingRef.current.has(nextSource)) return;
+      if (preloadingRef.current.size > 0) return;
 
       preloadingRef.current.add(nextSource);
       console.log('[RADICAL ENGINE] Preloading next source:', nextSource);
@@ -285,7 +293,7 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           preloadingRef.current.delete(nextSource);
           console.warn('[RADICAL ENGINE] Preload failed:', error);
         });
-    }, [nextSource, source, decodeUri]);
+    }, [nextSource, source, readySource, shouldPlay, decodeUri]);
 
     /* ---------------- playback ---------------- */
 
@@ -510,27 +518,6 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
     useImperativeHandle(
       forwardedRef,
       () => ({
-        preload: (uri: string) => {
-          if (!uri) return;
-
-          if (preloadCacheRef.current.has(uri)) return;
-          if (preloadingRef.current.has(uri)) return;
-
-          preloadingRef.current.add(uri);
-
-          console.log('[RADICAL ENGINE] Manual preload started:', uri);
-
-          void decodeUri(uri)
-            .then(() => {
-              console.log('[RADICAL ENGINE] Manual preload ready:', uri);
-            })
-            .catch((error) => {
-              console.warn('[RADICAL ENGINE] Manual preload failed:', error);
-            })
-            .finally(() => {
-              preloadingRef.current.delete(uri);
-            });
-        },
         play: () => {
           if (!bufferRef.current) return;
           void startCurrentSource(offsetAtStartRef.current).catch((error) => {
@@ -564,10 +551,154 @@ export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
           }
         },
       }),
-      [currentPosition, startCurrentSource, stopCurrentSource, decodeUri]
+      [currentPosition, startCurrentSource, stopCurrentSource]
     );
 
     return null;
+  }
+);
+
+AudioGraphEngine.displayName = 'AudioGraphEngine';
+
+/**
+ * Android uses Expo's native player so compressed files stream through the
+ * platform media decoder instead of waiting for AudioBuffer decoding.
+ */
+const AndroidAudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
+  function AndroidAudioEngine(
+    {
+      source,
+      settings: _settings,
+      shouldPlay = false,
+      onPositionChange,
+      onEnded,
+      onLoad,
+      onPlay,
+      onPause,
+      onWaiting,
+      onPlaying,
+      onError,
+    },
+    forwardedRef
+  ) {
+    const player = useAudioPlayer(source || null, {
+      updateInterval: 250,
+      keepAudioSessionActive: true,
+      preferredForwardBufferDuration: 2,
+    });
+    const status = useAudioPlayerStatus(player);
+    const callbacksRef = useRef({
+      onPositionChange,
+      onEnded,
+      onLoad,
+      onPlay,
+      onPause,
+      onWaiting,
+      onPlaying,
+      onError,
+    });
+    const loadedSourceRef = useRef<string | null>(null);
+    const playingStateRef = useRef(false);
+    const bufferingStateRef = useRef(false);
+
+    callbacksRef.current = {
+      onPositionChange,
+      onEnded,
+      onLoad,
+      onPlay,
+      onPause,
+      onWaiting,
+      onPlaying,
+      onError,
+    };
+
+    useEffect(() => {
+      void setAudioModeAsync({
+        shouldPlayInBackground: true,
+        playsInSilentMode: true,
+        interruptionMode: 'doNotMix',
+      }).catch((error) => {
+        console.warn('[RADICAL ENGINE] Expo audio mode unavailable:', error);
+      });
+    }, []);
+
+    useEffect(() => {
+      loadedSourceRef.current = null;
+      playingStateRef.current = false;
+      bufferingStateRef.current = false;
+    }, [source]);
+
+    useEffect(() => {
+      callbacksRef.current.onPositionChange?.(status.currentTime);
+
+      if (status.isBuffering && !bufferingStateRef.current) {
+        callbacksRef.current.onWaiting?.();
+      }
+      bufferingStateRef.current = status.isBuffering;
+
+      if (status.didJustFinish) {
+        callbacksRef.current.onEnded?.();
+      }
+
+      if (
+        status.isLoaded &&
+        source &&
+        loadedSourceRef.current !== source
+      ) {
+        loadedSourceRef.current = source;
+        callbacksRef.current.onLoad?.();
+      }
+
+      if (status.playing && !playingStateRef.current) {
+        callbacksRef.current.onPlaying?.();
+      }
+      playingStateRef.current = status.playing;
+    }, [status, source]);
+
+    useEffect(() => {
+      if (!source) {
+        player.pause();
+        return;
+      }
+
+      if (shouldPlay && status.isLoaded) {
+        player.play();
+        callbacksRef.current.onPlay?.();
+      } else if (!shouldPlay && status.playing) {
+        player.pause();
+        callbacksRef.current.onPause?.();
+      }
+    }, [player, source, shouldPlay, status.isLoaded, status.playing]);
+
+    useImperativeHandle(
+      forwardedRef,
+      () => ({
+        play: () => {
+          player.play();
+        },
+        pause: () => {
+          player.pause();
+        },
+        seekTo: (seconds: number) => {
+          void player.seekTo(Math.max(0, seconds));
+        },
+      }),
+      [player]
+    );
+
+    return null;
+  }
+);
+
+AndroidAudioEngine.displayName = 'AndroidAudioEngine';
+
+export const AudioEngine = forwardRef<AudioEngineHandle, AudioEngineProps>(
+  function AudioEngine(props, ref) {
+    if (Platform.OS === 'android') {
+      return <AndroidAudioEngine {...props} ref={ref} />;
+    }
+
+    return <AudioGraphEngine {...props} ref={ref} />;
   }
 );
 
